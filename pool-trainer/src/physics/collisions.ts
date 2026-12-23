@@ -1,0 +1,175 @@
+import type { Segment } from './table';
+import { dot, type Vec2 } from './vec';
+import type { Ball } from './World';
+
+/**
+ * Below this closing speed (m/s) a contact is treated as resting rather than as
+ * an impact. Without it, a cluster of touching balls could trade ever smaller
+ * impacts forever inside a single step.
+ */
+const MIN_CLOSING_SPEED = 1e-7;
+
+/** Below this closing speed (m/s) impacts lose all their bounce, for the same reason. */
+const SOFT_CLOSING_SPEED = 1e-3;
+
+export interface Contact {
+  /** Seconds from now until contact. Zero if already touching. */
+  readonly time: number;
+  /** Unit contact normal at the moment of contact. */
+  readonly normal: Vec2;
+}
+
+/**
+ * Time for a point at `rel`, moving at `vel`, to first reach distance `radius`
+ * from the origin. Returns null if it does not get there within `horizon`.
+ */
+function timeToCircle(rel: Vec2, vel: Vec2, radius: number, horizon: number): number | null {
+  const closing = dot(rel, vel);
+  if (closing >= 0) return null;
+  const gap = dot(rel, rel) - radius * radius;
+  if (gap <= 0) return 0;
+  const discriminant = closing * closing - dot(vel, vel) * gap;
+  if (discriminant < 0) return null;
+  // This form of the quadratic formula stays accurate when the gap is tiny.
+  const time = gap / (-closing + Math.sqrt(discriminant));
+  return time <= horizon ? time : null;
+}
+
+/** Contact normal for a point that has travelled `time` towards a circle at the origin. */
+function circleNormal(rel: Vec2, vel: Vec2, time: number): Vec2 {
+  const x = rel.x + vel.x * time;
+  const y = rel.y + vel.y * time;
+  const d = Math.hypot(x, y);
+  return d > 0 ? { x: x / d, y: y / d } : { x: 1, y: 0 };
+}
+
+/** First contact between two balls. The normal points from `a` to `b`. */
+export function ballBallContact(
+  a: Ball,
+  b: Ball,
+  radius: number,
+  horizon: number,
+): Contact | null {
+  const rel = { x: b.pos.x - a.pos.x, y: b.pos.y - a.pos.y };
+  const vel = { x: b.vel.x - a.vel.x, y: b.vel.y - a.vel.y };
+  const time = timeToCircle(rel, vel, 2 * radius, horizon);
+  if (time === null) return null;
+  const normal = circleNormal(rel, vel, time);
+  return -dot(vel, normal) > MIN_CLOSING_SPEED ? { time, normal } : null;
+}
+
+/**
+ * First contact between a ball and a cushion segment, including its two tips.
+ * The normal points from the rubber to the ball.
+ */
+export function ballSegmentContact(
+  ball: Ball,
+  segment: Segment,
+  radius: number,
+  horizon: number,
+): Contact | null {
+  let best: Contact | null = null;
+
+  const { a, b, dir, normal } = segment;
+  const height = (ball.pos.x - a.x) * normal.x + (ball.pos.y - a.y) * normal.y;
+  const closing = -dot(ball.vel, normal);
+  if (height > 0 && closing > MIN_CLOSING_SPEED) {
+    const time = Math.max(0, (height - radius) / closing);
+    if (time <= horizon) {
+      const along =
+        (ball.pos.x + ball.vel.x * time - a.x) * dir.x +
+        (ball.pos.y + ball.vel.y * time - a.y) * dir.y;
+      if (along >= 0 && along <= segment.length) best = { time, normal };
+    }
+  }
+
+  for (const tip of [a, b]) {
+    const rel = { x: ball.pos.x - tip.x, y: ball.pos.y - tip.y };
+    const time = timeToCircle(rel, ball.vel, radius, best ? best.time : horizon);
+    if (time === null || (best && time >= best.time)) continue;
+    const tipNormal = circleNormal(rel, ball.vel, time);
+    if (-dot(ball.vel, tipNormal) > MIN_CLOSING_SPEED) best = { time, normal: tipNormal };
+  }
+  return best;
+}
+
+/** Time until the ball's centre enters a pocket's capture circle. */
+export function pocketEntryTime(
+  ball: Ball,
+  center: Vec2,
+  captureRadius: number,
+  horizon: number,
+): number | null {
+  const rel = { x: ball.pos.x - center.x, y: ball.pos.y - center.y };
+  return timeToCircle(rel, ball.vel, captureRadius, horizon);
+}
+
+/** Equal-mass impulse along the line of centres. No friction, so no throw. */
+export function resolveBallBall(a: Ball, b: Ball, normal: Vec2, restitution: number): void {
+  const closing = (a.vel.x - b.vel.x) * normal.x + (a.vel.y - b.vel.y) * normal.y;
+  if (closing <= 0) return;
+  const e = closing < SOFT_CLOSING_SPEED ? 0 : restitution;
+  const impulse = ((1 + e) * closing) / 2;
+  a.vel.x -= impulse * normal.x;
+  a.vel.y -= impulse * normal.y;
+  b.vel.x += impulse * normal.x;
+  b.vel.y += impulse * normal.y;
+}
+
+/**
+ * Reverses the velocity component into the rubber and scales it by the
+ * restitution, so the kinetic energy of that component is multiplied by its
+ * square. Speed along the cushion is unchanged.
+ */
+export function resolveCushion(ball: Ball, normal: Vec2, restitution: number): void {
+  const closing = -dot(ball.vel, normal);
+  if (closing <= 0) return;
+  const e = closing < SOFT_CLOSING_SPEED ? 0 : restitution;
+  ball.vel.x += (1 + e) * closing * normal.x;
+  ball.vel.y += (1 + e) * closing * normal.y;
+}
+
+/**
+ * Pushes apart anything left overlapping by rounding error. Contact timing keeps
+ * overlaps below 1e-9 m, so this is a clean-up pass and not a collision response.
+ */
+export function separateOverlaps(
+  balls: readonly Ball[],
+  segments: readonly Segment[],
+  radius: number,
+): void {
+  const minimum = 2 * radius;
+  for (let pass = 0; pass < 8; pass++) {
+    let moved = false;
+    for (let i = 0; i < balls.length; i++) {
+      const a = balls[i]!;
+      for (let j = i + 1; j < balls.length; j++) {
+        const b = balls[j]!;
+        const dx = b.pos.x - a.pos.x;
+        const dy = b.pos.y - a.pos.y;
+        if (dx * dx + dy * dy >= minimum * minimum) continue;
+        const d = Math.hypot(dx, dy);
+        const nx = d > 0 ? dx / d : 1;
+        const ny = d > 0 ? dy / d : 0;
+        const push = (minimum - d) / 2 + 1e-12;
+        a.pos.x -= nx * push;
+        a.pos.y -= ny * push;
+        b.pos.x += nx * push;
+        b.pos.y += ny * push;
+        moved = true;
+      }
+      for (const { a: start, dir, normal, length } of segments) {
+        const rx = a.pos.x - start.x;
+        const ry = a.pos.y - start.y;
+        const height = rx * normal.x + ry * normal.y;
+        const along = rx * dir.x + ry * dir.y;
+        if (height <= 0 || height >= radius || along < 0 || along > length) continue;
+        const push = radius - height + 1e-12;
+        a.pos.x += normal.x * push;
+        a.pos.y += normal.y * push;
+        moved = true;
+      }
+    }
+    if (!moved) return;
+  }
+}

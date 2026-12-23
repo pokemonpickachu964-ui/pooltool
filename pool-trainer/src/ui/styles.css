@@ -1,0 +1,512 @@
+@font-face {
+  font-family: 'Archivo';
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  src: url('@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2') format('woff2');
+}
+
+:root {
+  --floor: #e6eae8;
+  --surface: #f6f8f7;
+  --ink: #18211f;
+  --ink-soft: #52605d;
+  --line: #c3cbc8;
+  --chalk: #2a62ad;
+  --chalk-deep: #1f4d8b;
+  --warning: #a3271b;
+  --header: 3.5rem;
+  --console: 13rem;
+
+  color: var(--ink);
+  background: var(--floor);
+  font: 400 1rem/1.5 Archivo, 'Segoe UI', system-ui, sans-serif;
+  accent-color: var(--chalk);
+  word-spacing: 0.06em;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--chalk);
+  outline-offset: 2px;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+select,
+input[type='number'] {
+  min-height: 2.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+button {
+  padding: 0 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled),
+select:hover {
+  border-color: var(--ink-soft);
+}
+
+button:disabled,
+input:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* Header */
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  height: var(--header);
+  padding: 0 1.5rem;
+}
+
+h1 {
+  font-size: 1.25rem;
+  font-weight: 750;
+  font-stretch: 112%;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.setup {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.setup label {
+  color: var(--ink-soft);
+}
+
+select {
+  min-width: 0;
+  padding: 0 0.5rem;
+}
+
+/* Table */
+
+#table {
+  display: block;
+  width: 100%;
+  height: max(20rem, calc(100svh - var(--header) - var(--console)));
+  touch-action: none;
+  user-select: none;
+}
+
+#table[data-cursor='aim'] {
+  cursor: crosshair;
+}
+
+#table[data-cursor='pocket'] {
+  cursor: pointer;
+}
+
+#table[data-cursor='ball'] {
+  cursor: grab;
+}
+
+#table[data-cursor='drag'] {
+  cursor: grabbing;
+}
+
+/* Shot controls */
+
+.console {
+  display: grid;
+  grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
+  gap: 0.75rem 2rem;
+  align-content: center;
+  min-height: var(--console);
+  padding: 0.5rem 1.5rem 1.25rem;
+}
+
+.report {
+  display: grid;
+  grid-row: span 2;
+  align-content: start;
+  gap: 0.5rem;
+}
+
+#status {
+  font-weight: 500;
+}
+
+.readout {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.5rem;
+}
+
+.readout > div {
+  padding: 0;
+  border: 0;
+  display: block;
+}
+
+.readout dd {
+  text-align: left;
+  font-size: 1.25rem;
+  line-height: 1.4;
+}
+
+/* Two lines are always reserved, so the controls below never move while aiming. */
+.readout .note {
+  min-height: 2.8em;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.warning dt,
+.warning dd {
+  color: var(--warning);
+}
+
+.warning .note {
+  font-weight: 600;
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: 7rem 9rem minmax(8rem, 1fr) 14rem 9rem 8rem;
+  align-items: end;
+  gap: 1rem;
+}
+
+.controls select {
+  width: 100%;
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.25rem;
+}
+
+.stepper button {
+  padding: 0 0.625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.tray:empty {
+  display: none;
+}
+
+.tray button {
+  min-height: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  line-height: 0;
+}
+
+.tray button:hover:not(:disabled) {
+  box-shadow: 0 0 0 2px var(--chalk);
+}
+
+.tray button:disabled {
+  opacity: 1;
+}
+
+.tray canvas {
+  width: 28px;
+  height: 28px;
+}
+
+.field label {
+  display: block;
+  color: var(--ink-soft);
+}
+
+.speed {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+}
+
+.speed output {
+  font-size: 1.25rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed input {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 2.5rem;
+  margin: 0;
+}
+
+.unit-input {
+  position: relative;
+  display: block;
+}
+
+.unit-input input {
+  width: 100%;
+  padding: 0 1.25rem 0 0.625rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+
+.unit-input input::-webkit-inner-spin-button {
+  display: none;
+}
+
+.unit-input span {
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
+  translate: 0 -50%;
+}
+
+.primary {
+  border-color: transparent;
+  color: #fff;
+  background: var(--chalk);
+}
+
+.primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--chalk-deep);
+}
+
+/* Notes */
+
+.notes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3rem;
+  padding: 2.5rem 1.5rem 4rem;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+h2 {
+  margin-bottom: 0.75rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.notes p {
+  margin-bottom: 1rem;
+}
+
+#model > div,
+.planned li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+dt {
+  color: var(--ink-soft);
+}
+
+dd {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.notes ul {
+  display: grid;
+  gap: 0.5rem;
+  padding-left: 1.125rem;
+}
+
+.notes .planned {
+  gap: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notes ul + h2 {
+  margin-top: 2rem;
+}
+
+.notes .legend {
+  padding: 0;
+  margin-bottom: 1rem;
+  list-style: none;
+}
+
+.legend li {
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* Swatches sit on the cloth colour, as the real lines do. */
+.legend i {
+  display: grid;
+  place-items: center;
+  height: 1.5rem;
+  border-radius: 4px;
+  background: #2f7276;
+}
+
+.legend i::before {
+  content: '';
+  width: 2.25rem;
+  border-top: 2px solid #fff;
+}
+
+.legend .target::before {
+  border-top: 2px dashed #ffd35c;
+}
+
+.legend .other::before {
+  border-top: 2px dotted #cfe6e4;
+}
+
+.legend .nearby::before {
+  border-top: 1px solid #fff;
+  opacity: 0.4;
+}
+
+.legend .ghost::before {
+  width: 1rem;
+  height: 1rem;
+  border: 1.5px dashed #ffd35c;
+  border-radius: 50%;
+}
+
+.planned em {
+  color: var(--ink-soft);
+  font-style: normal;
+  font-weight: 600;
+}
+
+@media (max-width: 75rem) {
+  :root {
+    --console: 20rem;
+  }
+
+  .console {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .report {
+    grid-row: auto;
+  }
+
+  .controls {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 60rem) {
+  .notes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.5rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  :root {
+    --header: 6.75rem;
+    --console: 14rem;
+  }
+
+  header,
+  .console,
+  .notes {
+    padding-inline: 1rem;
+  }
+
+  /* Title and reset on the first row, the two menus sharing the second. */
+  header {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: center;
+    gap: 0.5rem;
+  }
+
+  h1 {
+    font-size: 1.125rem;
+  }
+
+  .setup {
+    display: contents;
+  }
+
+  .setup label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .setup select {
+    grid-row: 2;
+    width: 100%;
+  }
+
+  .setup button {
+    justify-self: end;
+  }
+
+  .readout,
+  .controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1rem;
+  }
+
+  .controls {
+    order: -1;
+  }
+
+  .speed,
+  .field:has(.stepper) {
+    grid-column: 1 / -1;
+  }
+
+  button,
+  select,
+  input[type='number'] {
+    min-height: 2.75rem;
+  }
+}
