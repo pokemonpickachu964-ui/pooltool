@@ -101,6 +101,7 @@ export function placeBall(world: World, id: number, desired: Vec2): boolean {
   if (!ball || !target) return false;
   ball.pos = target;
   ball.vel = { x: 0, y: 0 };
+  ball.spin = { x: 0, y: 0, z: 0 };
   ball.pocketId = null;
   return true;
 }

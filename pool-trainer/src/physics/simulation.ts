@@ -6,19 +6,30 @@ import {
   resolveCushion,
   separateOverlaps,
 } from './collisions';
+import { MAX_TIP_OFFSET, type PhysicsConfig } from './config';
 import type { Pocket } from './table';
 import type { Vec2 } from './vec';
-import { CUE_BALL_ID, findBall, isAtRest, isOnTable, type Ball, type World } from './World';
+import {
+  CUE_BALL_ID,
+  findBall,
+  isAtRest,
+  isMoving,
+  isOnTable,
+  type Ball,
+  type World,
+} from './World';
 
-/** Positions are where the ball centres were at the moment of the event. */
+/** Positions are where the ball centres were at the event, and velocities are from just before it. */
 export type SimEvent =
   | {
       readonly type: 'ball';
       readonly time: number;
       readonly ballId: number;
       readonly pos: Vec2;
+      readonly vel: Vec2;
       readonly otherId: number;
       readonly otherPos: Vec2;
+      readonly otherVel: Vec2;
     }
   | { readonly type: 'cushion'; readonly time: number; readonly ballId: number; readonly pos: Vec2 }
   | {
@@ -29,30 +40,99 @@ export type SimEvent =
       readonly pocketId: string;
     };
 
+/** Where the cue tip meets the ball, as shares of the ball radius from its centre. */
+export interface TipOffset {
+  /** Positive is to the player's right. */
+  readonly side: number;
+  /** Positive is above centre, which gives follow. Negative gives draw. */
+  readonly height: number;
+}
+
+export const CENTRE_BALL: TipOffset = { side: 0, height: 0 };
+
 /**
  * Launches the cue ball. The angle is measured from the table's long axis,
  * counter-clockwise, in radians. Returns false if the shot is not possible.
+ *
+ * The cue is level, so the ball always leaves along the cue's line. An impulse
+ * that gives speed v at a distance d off centre also gives a spin of 5vd / 2R².
  */
-export function strikeCueBall(world: World, angle: number, speed: number): boolean {
+export function strikeCueBall(
+  world: World,
+  angle: number,
+  speed: number,
+  tip: TipOffset = CENTRE_BALL,
+): boolean {
   const cue = findBall(world, CUE_BALL_ID);
   if (!cue || !isOnTable(cue) || !isAtRest(world) || !(speed > 0) || !Number.isFinite(angle)) {
     return false;
   }
-  cue.vel.x = Math.cos(angle) * speed;
-  cue.vel.y = Math.sin(angle) * speed;
+  // Written so that NaN offsets fail.
+  if (!(Math.hypot(tip.side, tip.height) <= MAX_TIP_OFFSET + 1e-9)) return false;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const spin = (5 * speed) / (2 * world.config.ballRadius);
+  cue.vel = { x: cos * speed, y: sin * speed };
+  cue.spin = { x: -sin * spin * tip.height, y: cos * spin * tip.height, z: spin * tip.side };
   return true;
 }
 
-/** Slows every ball by a constant deceleration, stopping it rather than reversing it. */
-function applyRollingFriction(balls: readonly Ball[], deceleration: number, dt: number): void {
-  const loss = deceleration * dt;
-  for (const ball of balls) {
-    const speed = Math.hypot(ball.vel.x, ball.vel.y);
-    if (speed === 0) continue;
-    const scale = speed > loss ? (speed - loss) / speed : 0;
-    ball.vel.x *= scale;
-    ball.vel.y *= scale;
+/** Velocity of the ball's surface where it touches the cloth. Zero when rolling. */
+function clothSlip({ vel, spin }: Ball, radius: number): Vec2 {
+  return { x: vel.x - radius * spin.y, y: vel.y + radius * spin.x };
+}
+
+/**
+ * True if the ball is sliding at an angle to its travel, so its path is bending.
+ * Straight slides and rolling do not count.
+ */
+export function isCurving(ball: Ball, radius: number): boolean {
+  if (!isMoving(ball)) return false;
+  const slip = clothSlip(ball, radius);
+  return Math.abs(slip.x * ball.vel.y - slip.y * ball.vel.x) > 1e-9;
+}
+
+/**
+ * Applies `dt` of friction from the cloth to a ball's speed and spin.
+ *
+ * A ball whose surface slides over the cloth feels a constant force against the
+ * slide, which also turns it. The direction of the slide never changes, so its
+ * speed falls steadily by 7/2 of the friction and reaches zero at a known moment.
+ * From then on the ball rolls and only the much weaker rolling friction acts.
+ */
+function applyClothFriction(ball: Ball, config: PhysicsConfig, dt: number): void {
+  const { ballRadius: radius, gravity, slidingFriction, rollingFriction } = config;
+  const { vel, spin } = ball;
+  if (spin.z !== 0) {
+    const left = Math.max(0, Math.abs(spin.z) - config.spinDeceleration * dt);
+    spin.z = Math.sign(spin.z) * left;
   }
+  if (!isMoving(ball)) return;
+
+  let rolling = dt;
+  const slip = clothSlip(ball, radius);
+  const slipSpeed = Math.hypot(slip.x, slip.y);
+  if (slipSpeed > 0) {
+    const grip = slidingFriction * gravity;
+    const sliding = Math.min(dt, (2 * slipSpeed) / (7 * grip));
+    const share = (grip * sliding) / slipSpeed;
+    const turn = 5 / (2 * radius);
+    vel.x -= share * slip.x;
+    vel.y -= share * slip.y;
+    spin.x -= turn * share * slip.y;
+    spin.y += turn * share * slip.x;
+    rolling -= sliding;
+  }
+  if (rolling <= 0) return;
+
+  const speed = Math.hypot(vel.x, vel.y);
+  const loss = rollingFriction * gravity * rolling;
+  // Stops the ball rather than reversing it.
+  const scale = speed > loss ? (speed - loss) / speed : 0;
+  vel.x *= scale;
+  vel.y *= scale;
+  spin.x = -vel.y / radius;
+  spin.y = vel.x / radius;
 }
 
 function drift(balls: readonly Ball[], dt: number): void {
@@ -123,18 +203,18 @@ function nextEvent(world: World, balls: readonly Ball[], horizon: number): Pendi
  * Advances the world by one fixed timestep and appends what happened to `events`.
  *
  * Friction is applied as half a step before and half a step after the motion,
- * which reproduces constant deceleration exactly between collisions. In the
- * middle, balls move in straight lines and the step is cut at each collision
- * time, so a ball cannot pass through another ball or a cushion however fast it is.
+ * which reproduces constant deceleration exactly between collisions, including
+ * the bend in a curving path. In the middle, balls move in straight lines and the
+ * step is cut at each collision time, so a ball cannot pass through another ball
+ * or a cushion however fast it is.
  */
 export function stepWorld(world: World, events: SimEvent[] = []): void {
   const { config } = world;
   const dt = config.timestep;
-  const deceleration = config.rollingFriction * config.gravity;
   const startTime = world.stepCount * dt;
   let balls = world.balls.filter(isOnTable);
 
-  applyRollingFriction(balls, deceleration, dt / 2);
+  for (const ball of balls) applyClothFriction(ball, config, dt / 2);
 
   let remaining = dt;
   let budget = config.maxEventsPerStep;
@@ -156,29 +236,33 @@ export function stepWorld(world: World, events: SimEvent[] = []): void {
     const pos = { ...next.a.pos };
 
     if (next.kind === 'ball') {
-      resolveBallBall(next.a, next.b, next.normal, config.ballRestitution);
       events.push({
         type: 'ball',
         time,
         ballId,
         pos,
+        vel: { ...next.a.vel },
         otherId: next.b.id,
         otherPos: { ...next.b.pos },
+        otherVel: { ...next.b.vel },
       });
+      resolveBallBall(next.a, next.b, next.normal, config.ballRestitution);
     } else if (next.kind === 'cushion') {
-      resolveCushion(next.a, next.normal, config.cushionRestitution);
+      resolveCushion(next.a, next.normal, config);
       events.push({ type: 'cushion', time, ballId, pos });
     } else {
       next.a.pocketId = next.pocket.id;
-      next.a.vel.x = 0;
-      next.a.vel.y = 0;
+      next.a.vel = { x: 0, y: 0 };
+      next.a.spin = { x: 0, y: 0, z: 0 };
       balls = balls.filter(isOnTable);
       events.push({ type: 'pocket', time, ballId, pos, pocketId: next.pocket.id });
     }
   }
 
-  applyRollingFriction(balls, deceleration, dt / 2);
+  for (const ball of balls) applyClothFriction(ball, config, dt / 2);
   separateOverlaps(balls, world.table.segments, config.ballRadius);
+  // Once nothing can move, a ball left spinning on the spot no longer matters.
+  if (isAtRest(world)) for (const ball of balls) ball.spin = { x: 0, y: 0, z: 0 };
   world.stepCount++;
 }
 

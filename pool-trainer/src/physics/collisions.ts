@@ -1,3 +1,4 @@
+import type { PhysicsConfig } from './config';
 import type { Segment } from './table';
 import { dot, type Vec2 } from './vec';
 import type { Ball } from './World';
@@ -104,7 +105,11 @@ export function pocketEntryTime(
   return timeToCircle(rel, ball.vel, captureRadius, horizon);
 }
 
-/** Equal-mass impulse along the line of centres. No friction, so no throw. */
+/**
+ * Equal-mass impulse along the line of centres. There is no friction between the
+ * balls, so neither spin changes: a cue ball keeps its follow or draw, which then
+ * moves it after the hit. It also means there is no throw.
+ */
 export function resolveBallBall(a: Ball, b: Ball, normal: Vec2, restitution: number): void {
   const closing = (a.vel.x - b.vel.x) * normal.x + (a.vel.y - b.vel.y) * normal.y;
   if (closing <= 0) return;
@@ -117,16 +122,39 @@ export function resolveBallBall(a: Ball, b: Ball, normal: Vec2, restitution: num
 }
 
 /**
- * Reverses the velocity component into the rubber and scales it by the
- * restitution, so the kinetic energy of that component is multiplied by its
- * square. Speed along the cushion is unchanged.
+ * Bounces a ball off the rubber. The speed into the cushion is reversed and
+ * scaled by the restitution, whatever the spin.
+ *
+ * Friction then acts against the ball's surface sliding over the rubber, where
+ * it touches at the height of its centre. Along the cushion this turns side spin
+ * into speed and speed into side spin. Vertically it takes off roll, and the push
+ * up or down is taken by the cloth, so the ball never leaves the table.
  */
-export function resolveCushion(ball: Ball, normal: Vec2, restitution: number): void {
-  const closing = -dot(ball.vel, normal);
+export function resolveCushion(ball: Ball, normal: Vec2, config: PhysicsConfig): void {
+  const { vel, spin } = ball;
+  const closing = -dot(vel, normal);
   if (closing <= 0) return;
-  const e = closing < SOFT_CLOSING_SPEED ? 0 : restitution;
-  ball.vel.x += (1 + e) * closing * normal.x;
-  ball.vel.y += (1 + e) * closing * normal.y;
+  const { ballRadius: radius, cushionFriction } = config;
+  const e = closing < SOFT_CLOSING_SPEED ? 0 : config.cushionRestitution;
+  // Impulses are per unit mass, so they are changes of speed.
+  const impulse = (1 + e) * closing;
+
+  // Along the cushion, a quarter turn counter-clockwise from the normal.
+  const along = { x: -normal.y, y: normal.x };
+  const slipAlong = dot(vel, along) - radius * spin.z;
+  const slipUp = radius * (spin.y * normal.x - spin.x * normal.y);
+  const slip = Math.hypot(slipAlong, slipUp);
+  // For a solid ball, an impulse of 2/7 of the slip is enough to stop the sliding.
+  const friction = slip > 0 ? Math.min(cushionFriction * impulse, (2 / 7) * slip) / slip : 0;
+  const pushAlong = -friction * slipAlong;
+  const pushUp = -friction * slipUp;
+
+  vel.x += impulse * normal.x + pushAlong * along.x;
+  vel.y += impulse * normal.y + pushAlong * along.y;
+  const turn = 5 / (2 * radius);
+  spin.x -= turn * pushUp * normal.y;
+  spin.y += turn * pushUp * normal.x;
+  spin.z -= turn * pushAlong;
 }
 
 /**

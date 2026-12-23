@@ -15,12 +15,18 @@ export interface PhysicsConfig {
 
   /** Gravitational acceleration (m/s²). */
   readonly gravity: number;
+  /** Friction between the cloth and a ball that is sliding on it. */
+  readonly slidingFriction: number;
   /** Rolling friction coefficient. Deceleration is rollingFriction × gravity. */
   readonly rollingFriction: number;
+  /** Rate at which the cloth slows side spin (rad/s²). */
+  readonly spinDeceleration: number;
   /** Ball-to-ball restitution: 1 is perfectly elastic, 0 is perfectly plastic. */
   readonly ballRestitution: number;
   /** Share of the speed into a cushion that is returned on the way out. */
   readonly cushionRestitution: number;
+  /** Friction between a ball and the cushion rubber. */
+  readonly cushionFriction: number;
 
   /** A ball drops when its centre is within this distance of a pocket centre (m). */
   readonly pocketCaptureRadius: number;
@@ -53,9 +59,12 @@ export const DEFAULT_CONFIG: PhysicsConfig = {
   ballRadius: 0.028575,
 
   gravity: 9.81,
+  slidingFriction: 0.2,
   rollingFriction: 0.01,
+  spinDeceleration: 10,
   ballRestitution: 0.95,
   cushionRestitution: 0.8,
+  cushionFriction: 0.2,
 
   pocketCaptureRadius: 0.06,
   cornerMouth: 0.117,
@@ -73,3 +82,9 @@ export const DEFAULT_CONFIG: PhysicsConfig = {
 
 /** Cue ball launch speeds offered by the app (m/s). */
 export const SPEED_LIMITS = { min: 0.2, max: 8, initial: 2.5 } as const;
+
+/**
+ * Furthest the cue tip can strike from the middle of the ball, as a share of the
+ * ball radius. Beyond about half a radius the tip slips off, which is a miscue.
+ */
+export const MAX_TIP_OFFSET = 0.5;

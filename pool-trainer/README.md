@@ -10,10 +10,11 @@ on your own computer and needs no connection once installed.
 |---|---|---|
 | 1 | Practice table, dragging, striking, physics, tests | Done |
 | 2 | Ball and pocket selection, path prediction, cut angles, ghost ball, replay | Done |
+| – | Spin: follow, draw and side, with sliding and cushion friction | Done |
 | 3 | Stop-here targets and shot search | Planned |
 | 4 | OpenCV.js analysis of images and video you supply | Planned |
 
-Spin, and sending a ball to a chosen point instead of a pocket, are also planned.
+Sending a ball to a chosen point instead of a pocket is also planned.
 
 ## Run it on Windows
 
@@ -61,10 +62,13 @@ policy makes the browser refuse every network connection from the page.
   a ball also aims at its centre. Clicking the chosen pocket again clears it.
 - **Aim:** press or drag on the cloth, type an angle, or use the −0.1 and +0.1 buttons. In
   the angle field, the arrow keys turn by 0.1° and Shift with an arrow key by 1°.
+- **Add spin:** press or drag on the cue tip control, which shows the cue ball as you see it
+  down the cue. High gives follow, low gives draw, and either side gives side spin. Pressing
+  near the middle snaps to centre. The arrow keys move the tip by 5% and Home centres it.
 - **Shoot:** set the cue ball speed and press Strike.
 - **Replay shot:** puts every ball back where it was before your last shot, restores that
-  shot's aim, speed and selection, and plays it again. The result is identical.
-- **Reset table:** restores the selected layout and forgets the last shot.
+  shot's aim, speed, spin and selection, and plays it again. The result is identical.
+- **Reset table:** restores the selected layout, centres the cue tip and forgets the last shot.
 - **Put a ball back:** click it in the row of pocketed balls.
 
 Angles run counter-clockwise from the table's long axis, and 0° points at the foot rail.
@@ -91,7 +95,8 @@ it: five angles by three speeds, across the range set under Nearby shots.
 - **Aim to pot** is geometry only. It aims for the middle of the pocket opening and does not
   check for balls in the way. It tells you how far to turn, and never turns the aim for you.
 - **The counts are not odds of success.** They say how many of the 15 simulated shots pot the
-  ball or scratch. Only aim and speed vary. Friction, bounce and ball positions are taken as exact.
+  ball or scratch. Only aim and speed vary. Cue tip position, friction, bounce and ball
+  positions are taken as exact.
 
 ## Physics model
 
@@ -105,18 +110,36 @@ main ones from the same object.
 | Ball radius | 0.028575 m | 2¼ in diameter |
 | Time step | 1/240 s | Fixed, and cut at each collision |
 | Frame clamp | 0.1 s | Most real time one rendered frame may simulate |
+| Sliding friction | 0.2 | Ball on cloth while it skids: 0.2 × 9.81 = 1.96 m/s² |
 | Rolling friction | 0.01 | Constant deceleration of 0.01 × 9.81 = 0.0981 m/s² |
+| Side spin decay | 10 rad/s² | How fast spin about the vertical axis dies away |
 | Ball restitution | 0.95 | Share of closing speed returned between balls |
 | Cushion restitution | 0.80 | Share of speed into the cushion that is returned |
+| Cushion friction | 0.2 | Limit on the sideways and rolling grip of the cushion |
 | Pocket capture radius | 0.060 m | A ball drops when its centre comes this close to the pocket centre |
 | Corner / side mouth | 0.117 / 0.130 m | Opening between cushion tips |
 | Strike speed | 0.2 to 8 m/s | Cue ball speed after the hit |
+| Miscue limit | 0.5 ball radii | Furthest the tip may be from the centre of the cue ball |
 
-These are typical values, not measurements of a particular table.
+These are typical published values, not measurements of a particular table. Most come from
+Dr. Dave Alciatore's [table of pool physical properties](https://drdavepoolinfo.com/faq/physics/physical-properties/).
+Published cushion friction varies more, from about 0.14 to 0.25.
+
+### Spin
+
+- The cue is level. Hitting a distance `d` from the centre at speed `v` gives the ball a spin
+  of `5vd / 2R²`, where `R` is its radius.
+- **Sliding:** while the bottom of the ball slips on the cloth, friction acts against the slip.
+  It changes both speed and spin, and bends the path if the two point different ways. That is
+  what makes follow and draw curve after a cut.
+- **Rolling:** once the slip is gone the ball rolls and slows gently. A centre-ball hit reaches
+  this at 5/7 of its starting speed.
+- **Cushions:** friction there acts along the rail and up the face of the cushion. Side spin
+  changes the rebound angle, and a ball meeting a cushion at an angle picks up side spin.
 
 ### How a step works
 
-1. Apply half a step of friction.
+1. Apply half a step of cloth friction to speed and spin.
 2. Find the earliest contact among all balls, cushion noses, pocket facings, cushion tips
    and pockets. Move everything to that moment, resolve it, and repeat until the step is used up.
 3. Apply the other half step of friction.
@@ -127,24 +150,32 @@ at any frame rate.
 
 ### Known limitations
 
-- **No sliding phase or spin.** Balls roll from the first instant. Follow, draw, stun and
-  English are not modelled. After a full hit the cue ball nearly stops, and after a cut the
-  balls part at close to 90°. Real rolling balls behave differently.
-- **No friction between balls**, so there is no throw.
-- **Simple cushions.** The loss is the same at every speed and angle, and speed along the
-  cushion is unaffected. Real rebound angles depend on speed and spin.
+- **No friction between balls.** Cut shots and side spin do not throw the object ball, and no
+  spin passes from one ball to another.
+- **Always a level cue.** Side spin does not push the cue ball off line (squirt) or curve it on
+  the way to the first contact (swerve). Real shots with side spin need an aim adjustment that
+  the app does not show.
+- **Simple cushions.** The share of speed returned is the same at every speed, and the cushion
+  touches the ball at the height of its centre. Real cushions touch higher and give way.
 - **Flat pockets.** Capture depends only on position. Rattles off the facings are simulated,
   but a ball cannot hop over a pocket or bounce out of one.
 - **Strictly two-dimensional.** No jumps, cue elevation, table slope or cloth nap.
 - **Contacts are resolved one at a time.** In a tight cluster, real balls share an impact.
   Racked balls start 0.1 mm apart.
-- **Long shots are very sensitive.** In 315 random two-ball shots where nothing dropped,
-  turning the aim by 0.01° moved the worst-placed ball a median of 42 mm by the time everything
-  stopped. The time step itself accounted for a median of 0.3 mm. Treat anything after two or
-  three collisions as one plausible outcome.
+- **Small errors grow.** The table shows how far the worse-placed ball ended from its original
+  finish in 490 random centre-ball shots at 1 to 4 m/s, each hitting one other ball with nothing
+  dropping. Treat anything after two or three collisions as one plausible outcome.
+
+  | Change | Median | 1 shot in 10 moved more than |
+  |---|---|---|
+  | Aim by 0.1° | 86 mm | 466 mm |
+  | Speed by 1% | 29 mm | 85 mm |
+  | Tip height by 0.7 mm (5% on the control) | 70 mm | 172 mm |
+  | Time step cut to an eighth | 1.2 mm | 7.5 mm |
+
 - **Aiming at a full rack at high speed is slower.** Each prediction simulates a whole break
   15 times, so the frame rate can dip and the faint lines arrive a moment after the main one.
-- **Balls can only be positioned with a pointer.** Selection, aim, speed and all buttons work
+- **Balls can only be positioned with a pointer.** Selection, aim, speed, spin and all buttons work
   from the keyboard.
 
 ## Project layout
@@ -162,8 +193,9 @@ pool-trainer/
                 placement.ts  layouts.ts  vec.ts
     rendering/  CanvasRenderer.ts  geometry.ts  balls.ts
     input/      PracticeTable.ts (drag and aim rules)  pointer.ts (browser events)
-    ui/         Controls.ts  readout.ts  styles.css
-  tests/        physics.test.ts  prediction.test.ts  session.test.ts  helpers.ts
+    ui/         Controls.ts  SpinPad.ts  readout.ts  styles.css
+  tests/        physics.test.ts  spin.test.ts  prediction.test.ts
+                session.test.ts  helpers.ts
 ```
 
 `vision/` arrives with Phase 4. OpenCV.js is not installed yet because nothing uses it.

@@ -7,6 +7,11 @@ export interface Vec2 {
   y: number;
 }
 
+/** As Vec2, with z pointing up out of the table. */
+export interface Vec3 extends Vec2 {
+  z: number;
+}
+
 export const vec = (x: number, y: number): Vec2 => ({ x, y });
 
 export const dot = (a: Vec2, b: Vec2): number => a.x * b.x + a.y * b.y;

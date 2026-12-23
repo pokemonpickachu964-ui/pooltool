@@ -6,7 +6,15 @@ import { isLegalPlacement } from '../src/physics/placement';
 import { FixedStepper, stepWorld, strikeCueBall, type SimEvent } from '../src/physics/simulation';
 import { distance, length } from '../src/physics/vec';
 import { createWorld, findBall, isAtRest, isOnTable } from '../src/physics/World';
-import { deepestOverlap, energy, runAtFrameRate, runToRest, seededRandom } from './helpers';
+import {
+  deepestOverlap,
+  energy,
+  FRICTIONLESS,
+  NATURAL_ROLL,
+  runAtFrameRate,
+  runToRest,
+  seededRandom,
+} from './helpers';
 
 const RACK = LAYOUTS[0].balls;
 
@@ -28,7 +36,7 @@ describe('1. rolling friction', () => {
     const { rollingFriction, gravity, timestep } = world.config;
     const deceleration = rollingFriction * gravity;
     const speed = 0.5;
-    strikeCueBall(world, 0, speed);
+    strikeCueBall(world, 0, speed, NATURAL_ROLL);
     runToRest(world);
     expect(findBall(world, 0)!.pos.x - 0.3).toBeCloseTo(speed ** 2 / (2 * deceleration), 5);
     expect(Math.abs(world.stepCount * timestep - speed / deceleration)).toBeLessThan(2 * timestep);
@@ -39,8 +47,9 @@ describe('2. cushion collision', () => {
   it('reverses the normal velocity and applies the configured loss', () => {
     for (const cushionRestitution of [0.5, 0.8, 1]) {
       const world = createWorld([{ id: 0, x: 0.8, y: 0.1 }], {
+        ...FRICTIONLESS,
         cushionRestitution,
-        rollingFriction: 0,
+        cushionFriction: 0,
       });
       strikeCueBall(world, -Math.PI / 3, 2);
       const cue = findBall(world, 0)!;
@@ -60,8 +69,8 @@ describe('2. cushion collision', () => {
   it('bounces where the ball touches the cushion, not where the step ends', () => {
     // One 0.5 s step: 0.25 m down to contact, then back up for the remaining time.
     const world = createWorld([{ id: 0, x: 0.8, y: 0.028575 + 0.25 }], {
+      ...FRICTIONLESS,
       cushionRestitution: 0.5,
-      rollingFriction: 0,
       timestep: 0.5,
     });
     strikeCueBall(world, -Math.PI / 2, 1);
@@ -77,7 +86,7 @@ describe('3. ball-ball collision', () => {
         { id: 0, x: 0.6, y: 0.6 },
         { id: 1, x: 0.9, y: 0.6 },
       ],
-      { ballRestitution: e, rollingFriction: 0 },
+      { ...FRICTIONLESS, ballRestitution: e },
     );
     strikeCueBall(world, 0, 1.5);
     const events: SimEvent[] = [];
@@ -99,7 +108,7 @@ describe('3. ball-ball collision', () => {
         { id: 0, x: 0.6, y: 0.6 },
         { id: 1, x: 0.9, y: 0.6 },
       ],
-      { ballRestitution: 1, rollingFriction: 0, timestep: 0.5 },
+      { ...FRICTIONLESS, ballRestitution: 1, timestep: 0.5 },
     );
     strikeCueBall(world, 0, 1);
     stepWorld(world);
@@ -114,7 +123,7 @@ describe('3. ball-ball collision', () => {
         { id: 0, x: 0.6, y: 0.6 },
         { id: 1, x: 0.9, y: 0.63 },
       ],
-      { ballRestitution: 1, rollingFriction: 0 },
+      { ...FRICTIONLESS, ballRestitution: 1 },
     );
     strikeCueBall(world, 0, 1);
     const events: SimEvent[] = [];
@@ -170,7 +179,7 @@ describe('4. pocketed balls', () => {
         { id: 0, x: 0.3, y: 0.3 },
         { id: 1, x: 0.2, y: 0.2 },
       ],
-      { rollingFriction: 0, timestep: 1 },
+      { ...FRICTIONLESS, timestep: 1 },
     );
     for (const ball of world.balls) ball.vel = { x: -1, y: -1 };
     const events: SimEvent[] = [];

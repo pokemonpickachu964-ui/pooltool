@@ -1,9 +1,15 @@
 import { planPot, type PotPlan } from '../physics/aiming';
-import { SPEED_LIMITS } from '../physics/config';
+import { MAX_TIP_OFFSET, SPEED_LIMITS } from '../physics/config';
 import { FOOT_SPOT, HEAD_SPOT, LAYOUTS, type LayoutId } from '../physics/layouts';
 import { placeBall } from '../physics/placement';
 import { Forecast } from '../physics/prediction';
-import { FixedStepper, strikeCueBall, type SimEvent } from '../physics/simulation';
+import {
+  CENTRE_BALL,
+  FixedStepper,
+  strikeCueBall,
+  type SimEvent,
+  type TipOffset,
+} from '../physics/simulation';
 import type { Vec2 } from '../physics/vec';
 import {
   cloneWorld,
@@ -34,6 +40,7 @@ interface ShotSetup {
   readonly world: World;
   readonly aimDegrees: number;
   readonly speed: number;
+  readonly tip: TipOffset;
   readonly targetId: number | null;
   readonly pocketId: string | null;
 }
@@ -47,6 +54,8 @@ export class Session {
   aimDegrees = INITIAL_AIM_DEGREES;
   /** Cue ball launch speed (m/s). */
   speed: number = SPEED_LIMITS.initial;
+  /** Where the cue tip meets the cue ball. */
+  tip: TipOffset = CENTRE_BALL;
   /** The latest finished shot, or null before one has been played. */
   lastShot: ShotResult | null = null;
 
@@ -63,13 +72,14 @@ export class Session {
   private forecastCache: { key: string; forecast: Forecast } | null = null;
 
   /**
-   * Restores the selected layout and clears the aim, selection, shot result and
-   * replay. The speed and spread settings are kept.
+   * Restores the selected layout and clears the aim, spin, selection, shot result
+   * and replay. The speed and spread settings are kept.
    */
   reset(): void {
     this.world = worldFor(this.layoutId);
     this.phase = 'setup';
     this.aimDegrees = INITIAL_AIM_DEGREES;
+    this.tip = CENTRE_BALL;
     this.lastShot = null;
     this.targetId = null;
     this.pocketId = null;
@@ -86,6 +96,14 @@ export class Session {
   setSpeed(speed: number): void {
     if (!Number.isFinite(speed)) return;
     this.speed = Math.min(SPEED_LIMITS.max, Math.max(SPEED_LIMITS.min, speed));
+  }
+
+  /** Positions past the miscue limit are pulled straight back to it. */
+  setTip({ side, height }: TipOffset): void {
+    const offset = Math.hypot(side, height);
+    if (!Number.isFinite(offset)) return;
+    const scale = offset > MAX_TIP_OFFSET ? MAX_TIP_OFFSET / offset : 1;
+    this.tip = { side: side * scale, height: height * scale };
   }
 
   setAim(degrees: number): void {
@@ -120,16 +138,17 @@ export class Session {
 
   /**
    * Prediction for the shot as currently set up, or null if there is none to show.
-   * The same object is returned until the table, aim, speed or spread changes.
+   * The same object is returned until the table, aim, speed, spin or spread changes.
    */
   get forecast(): Forecast | null {
     const spread = SPREADS.find(({ id }) => id === this.spreadId);
     if (!spread || !this.canStrike) return null;
     const balls = this.world.balls.map(({ pos, pocketId }) => pocketId ?? `${pos.x},${pos.y}`);
-    const key = [spread.id, this.aimDegrees, this.speed, ...balls].join('|');
+    const { side, height } = this.tip;
+    const key = [spread.id, this.aimDegrees, this.speed, side, height, ...balls].join('|');
     if (this.forecastCache?.key !== key) {
       const tolerance = { angle: (spread.degrees * Math.PI) / 180, speed: spread.speedShare };
-      const forecast = new Forecast(this.world, this.aimRadians, this.speed, tolerance);
+      const forecast = new Forecast(this.world, this.aimRadians, this.speed, tolerance, this.tip);
       this.forecastCache = { key, forecast };
     }
     return this.forecastCache.forecast;
@@ -154,9 +173,9 @@ export class Session {
   strike(): boolean {
     if (!this.canStrike) return false;
     this.world.cappedSteps = 0;
-    const { aimDegrees, speed, targetId, pocketId } = this;
-    const setup = { world: cloneWorld(this.world), aimDegrees, speed, targetId, pocketId };
-    if (!strikeCueBall(this.world, this.aimRadians, speed)) return false;
+    const { aimDegrees, speed, tip, targetId, pocketId } = this;
+    const setup = { world: cloneWorld(this.world), aimDegrees, speed, tip, targetId, pocketId };
+    if (!strikeCueBall(this.world, this.aimRadians, speed, tip)) return false;
     this.shotSetup = setup;
     this.pocketed = [];
     this.lastShot = null;
@@ -171,15 +190,16 @@ export class Session {
 
   /**
    * Puts every ball back where it was before the latest shot, restores that
-   * shot's aim, speed and selection, and plays it again. Works mid-shot too.
+   * shot's aim, speed, spin and selection, and plays it again. Works mid-shot too.
    */
   replay(): boolean {
     if (!this.shotSetup) return false;
-    const { world, aimDegrees, speed, targetId, pocketId } = this.shotSetup;
+    const { world, aimDegrees, speed, tip, targetId, pocketId } = this.shotSetup;
     // The snapshot can become the live table, because strike() takes a new one.
     this.world = world;
     this.aimDegrees = aimDegrees;
     this.speed = speed;
+    this.tip = tip;
     this.targetId = targetId;
     this.pocketId = pocketId;
     this.phase = 'setup';

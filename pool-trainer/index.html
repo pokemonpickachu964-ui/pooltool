@@ -29,6 +29,15 @@
           <div id="tray" class="tray"></div>
         </div>
 
+        <div class="spin" role="group" aria-labelledby="spin-title">
+          <span id="spin-title">Cue tip</span>
+          <div id="spin-pad" class="pad">
+            <input id="spin-height" type="range" min="-100" max="100" aria-label="Follow or draw" />
+            <input id="spin-side" type="range" min="-100" max="100" aria-label="Right or left side" />
+          </div>
+          <output id="spin-value" for="spin-height spin-side"></output>
+        </div>
+
         <dl class="readout">
           <div>
             <dt>Cut angle</dt>
@@ -64,7 +73,7 @@
           </div>
 
           <div class="field speed">
-            <label for="speed">Cue ball speed</label>
+            <label for="speed">Speed</label>
             <output id="speed-value" for="speed"></output>
             <input id="speed" type="range" step="0.1" />
           </div>
@@ -102,7 +111,17 @@
           </p>
           <p>
             The counts are not your odds. They cover aim and speed only, and rely on the table
-            values listed here.
+            values listed here. The cue tip position is taken as exact.
+          </p>
+          <h2>Using spin</h2>
+          <p>
+            The cue tip control shows the cue ball as you see it down the cue. High on the ball gives
+            follow, low gives draw, and either side gives side spin. The dashed ring, at 100%, is
+            where the tip starts to slip off.
+          </p>
+          <p>
+            A ball hit in the centre slides first, then rolls at 5/7 of its speed. Hit at 80% follow,
+            it rolls straight away. Draw wears off as the ball slides, so long shots need more.
           </p>
         </section>
 
@@ -119,16 +138,21 @@
           <h2 id="limits-title">What it leaves out</h2>
           <ul>
             <li>
-              Balls roll from the moment they are hit. Real balls slide first, so follow, draw and
-              stun shots will not match.
+              Friction between balls is ignored. Cut shots and side spin do not throw the object
+              ball, and no spin passes to it.
             </li>
-            <li>Friction between balls is ignored, so cut shots show no throw.</li>
-            <li>Cushions return the same share of speed at every speed and angle.</li>
+            <li>
+              The cue is always level and never pushes the ball off line, so side spin causes no
+              squirt or swerve on the way to the first contact.
+            </li>
+            <li>
+              Cushions return the same share of speed at every speed, and touch the ball at the
+              height of its centre.
+            </li>
             <li>Balls never leave the cloth. There are no jumps or balls bouncing over a pocket.</li>
           </ul>
           <h2>Not built yet</h2>
           <ul class="planned">
-            <li><span>Spin: follow, draw and English</span> <em>Planned</em></li>
             <li><span>Sending a ball to a chosen point</span> <em>Planned</em></li>
             <li><span>Stop-here targets and shot search</span> <em>Planned</em></li>
             <li><span>Table setup from your own photos and videos</span> <em>Planned</em></li>

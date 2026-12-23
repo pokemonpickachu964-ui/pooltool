@@ -6,6 +6,7 @@ import { CUE_BALL_ID, isOnTable } from '../physics/World';
 import { ballName, drawBall } from '../rendering/balls';
 import { pocketName } from '../rendering/geometry';
 import { aimText, readShot, type Reading } from './readout';
+import { SpinPad } from './SpinPad';
 
 /** One press of an aim button or arrow key (degrees). */
 const AIM_STEP = 0.1;
@@ -40,13 +41,17 @@ export function statusText(session: Session, draggedId: number | null): string {
 export function modelRows(config: PhysicsConfig): [string, string][] {
   const mm = (metres: number): string => `${Number((metres * 1000).toFixed(3))} mm`;
   const percent = (share: number): string => `${Math.round(share * 100)}%`;
-  const deceleration = (config.rollingFriction * config.gravity).toFixed(3);
+  const sliding = (config.slidingFriction * config.gravity).toFixed(2);
+  const rolling = (config.rollingFriction * config.gravity).toFixed(3);
   return [
     ['Playing surface', `${config.tableLength} × ${config.tableWidth} m`],
     ['Ball radius', mm(config.ballRadius)],
-    ['Rolling friction', `${config.rollingFriction} (slows ${deceleration} m/s²)`],
+    ['Sliding friction', `${config.slidingFriction} (slows ${sliding} m/s²)`],
+    ['Rolling friction', `${config.rollingFriction} (slows ${rolling} m/s²)`],
+    ['Side spin slows by', `${config.spinDeceleration} rad/s each second`],
     ['Ball to ball speed returned', percent(config.ballRestitution)],
     ['Cushion speed returned', percent(config.cushionRestitution)],
+    ['Cushion friction', String(config.cushionFriction)],
     ['Pocket capture radius', mm(config.pocketCaptureRadius)],
     ['Time step', `1/${Math.round(1 / config.timestep)} s, cut at each collision`],
   ];
@@ -76,6 +81,7 @@ export class Controls {
     element<HTMLButtonElement>('#aim-left'),
   ];
   private readonly scratchCell = element<HTMLElement>('#scratch-cell');
+  private readonly spin: SpinPad;
   private trayKey = '';
   private targetKey = '';
   private pocketKey = '';
@@ -120,6 +126,17 @@ export class Controls {
     });
     this.aimButtons.forEach((button, i) =>
       button.addEventListener('click', () => nudge(i === 0 ? -AIM_STEP : AIM_STEP)),
+    );
+
+    this.spin = new SpinPad(
+      session,
+      {
+        pad: element('#spin-pad'),
+        side: element('#spin-side'),
+        height: element('#spin-height'),
+        value: element('#spin-value'),
+      },
+      options.onChange,
     );
 
     for (const { id, degrees, speedShare } of SPREADS) {
@@ -176,6 +193,7 @@ export class Controls {
     for (const control of [this.aim, ...this.aimButtons, this.speed, this.target, this.pocket]) {
       control.disabled = !setup;
     }
+    this.spin.update();
     this.strike.disabled = !setup;
     this.replay.disabled = !session.canReplay;
     this.spread.value = session.spreadId;

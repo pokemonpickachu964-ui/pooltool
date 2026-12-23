@@ -1,16 +1,29 @@
-import { stepWorld, strikeCueBall, type SimEvent } from './simulation';
+import {
+  CENTRE_BALL,
+  isCurving,
+  stepWorld,
+  strikeCueBall,
+  type SimEvent,
+  type TipOffset,
+} from './simulation';
 import { angleBetween, type Vec2 } from './vec';
-import { cloneWorld, CUE_BALL_ID, isAtRest, type World } from './World';
+import { cloneWorld, CUE_BALL_ID, isAtRest, type Ball, type World } from './World';
 
 /** Gives up on a shot that is still moving after this long (simulated seconds). */
 const MAX_DURATION = 120;
+
+/**
+ * Steps between points recorded on a curving path. Joining them with straight
+ * lines strays less than 0.1 mm from the true curve.
+ */
+const CURVE_STEPS = 4;
 
 export interface BallPath {
   readonly ballId: number;
   /**
    * The ball's centre at the start, at each of its collisions, and where it
-   * finished. Without spin a ball rolls straight between collisions, so joining
-   * these points gives its whole path.
+   * finished, with extra points wherever spin bends its path. Joining them up
+   * gives the whole path.
    */
   readonly points: readonly Vec2[];
   /** Pocket the ball fell into, or null if it stopped on the table. */
@@ -42,28 +55,45 @@ export interface ShotPrediction {
  * functions as the live table. With the same input the live shot ends in
  * bit-identical positions. Returns null if the shot cannot be played.
  */
-export function predictShot(world: World, angle: number, speed: number): ShotPrediction | null {
+export function predictShot(
+  world: World,
+  angle: number,
+  speed: number,
+  tip: TipOffset = CENTRE_BALL,
+): ShotPrediction | null {
   const copy = cloneWorld(world);
   copy.cappedSteps = 0;
-  if (!strikeCueBall(copy, angle, speed)) return null;
-
-  const events: SimEvent[] = [];
-  const lastStep = copy.stepCount + MAX_DURATION / copy.config.timestep;
-  while (!isAtRest(copy) && copy.stepCount < lastStep) stepWorld(copy, events);
+  if (!strikeCueBall(copy, angle, speed, tip)) return null;
 
   const points = new Map(world.balls.map((ball) => [ball.id, [{ ...ball.pos }]]));
   const visit = (id: number, pos: Vec2): void => {
     const path = points.get(id)!;
     const last = path.at(-1)!;
-    if (last.x !== pos.x || last.y !== pos.y) path.push(pos);
+    if (last.x !== pos.x || last.y !== pos.y) path.push({ ...pos });
   };
   let firstContact: FirstContact | null = null;
-  for (const event of events) {
-    if (event.type === 'ball' && !firstContact) {
-      firstContact = contactWithCue(event, points.get(CUE_BALL_ID)!, angle);
+  const curving = new Set<Ball>();
+  const events: SimEvent[] = [];
+  const lastStep = copy.stepCount + MAX_DURATION / copy.config.timestep;
+
+  while (!isAtRest(copy) && copy.stepCount < lastStep) {
+    events.length = 0;
+    stepWorld(copy, events);
+    for (const event of events) {
+      visit(event.ballId, event.pos);
+      if (event.type !== 'ball') continue;
+      visit(event.otherId, event.otherPos);
+      firstContact ??= contactWithCue(event);
     }
-    visit(event.ballId, event.pos);
-    if (event.type === 'ball') visit(event.otherId, event.otherPos);
+    for (const ball of copy.balls) {
+      const curves = isCurving(ball, copy.config.ballRadius);
+      // Also marks the step where a curve starts or straightens out.
+      if (curves !== curving.has(ball) || (curves && copy.stepCount % CURVE_STEPS === 0)) {
+        visit(ball.id, ball.pos);
+      }
+      if (curves) curving.add(ball);
+      else curving.delete(ball);
+    }
   }
   for (const ball of copy.balls) visit(ball.id, ball.pos);
 
@@ -78,22 +108,12 @@ export function predictShot(world: World, angle: number, speed: number): ShotPre
   };
 }
 
-function contactWithCue(
-  event: Extract<SimEvent, { type: 'ball' }>,
-  cuePath: readonly Vec2[],
-  shotAngle: number,
-): FirstContact | null {
+function contactWithCue(event: Extract<SimEvent, { type: 'ball' }>): FirstContact | null {
   const cueFirst = event.ballId === CUE_BALL_ID;
   if (!cueFirst && event.otherId !== CUE_BALL_ID) return null;
-  const [cuePos, otherPos] = cueFirst
-    ? [event.pos, event.otherPos]
-    : [event.otherPos, event.pos];
-  const from = cuePath.at(-1)!;
-  let travel = { x: cuePos.x - from.x, y: cuePos.y - from.y };
-  // A ball already touching the cue ball leaves no travel to measure.
-  if (Math.hypot(travel.x, travel.y) < 1e-9) {
-    travel = { x: Math.cos(shotAngle), y: Math.sin(shotAngle) };
-  }
+  const [cuePos, travel, otherPos] = cueFirst
+    ? [event.pos, event.vel, event.otherPos]
+    : [event.otherPos, event.otherVel, event.pos];
   return {
     ballId: cueFirst ? event.otherId : event.ballId,
     cuePos,
@@ -136,7 +156,8 @@ export interface ForecastCounts {
 }
 
 /**
- * The intended shot together with the shots around it.
+ * The intended shot together with the shots around it. All use the same cue tip
+ * position, which is taken as exact.
  *
  * The intended shot is simulated straight away and the rest one at a time, so
  * the app can spread the work over several frames and stay responsive.
@@ -148,10 +169,16 @@ export class Forecast {
   private readonly world: World;
   private readonly pending: { angle: number; speed: number }[];
 
-  constructor(world: World, angle: number, speed: number, tolerance: Tolerance) {
+  constructor(
+    world: World,
+    angle: number,
+    speed: number,
+    tolerance: Tolerance,
+    private readonly tip: TipOffset = CENTRE_BALL,
+  ) {
     // Later shots must start from this setup even if the table changes meanwhile.
     this.world = cloneWorld(world);
-    const intended = predictShot(this.world, angle, speed);
+    const intended = predictShot(this.world, angle, speed, tip);
     if (!intended) throw new Error('This shot cannot be played from the current table.');
     this.intended = intended;
     this.shots = [intended];
@@ -165,7 +192,7 @@ export class Forecast {
   /** Simulates one more nearby shot. */
   computeNext(): void {
     const next = this.pending.shift();
-    const shot = next && predictShot(this.world, next.angle, next.speed);
+    const shot = next && predictShot(this.world, next.angle, next.speed, this.tip);
     if (shot) this.shots.push(shot);
   }
 

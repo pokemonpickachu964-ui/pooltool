@@ -139,7 +139,12 @@ export class App {
           .filter(isOnTable)
           .map((ball) => ({ id: ball.id, pos: session.displayPosition(ball) })),
         aim: session.canStrike
-          ? { from: session.cueBall.pos, degrees: session.aimDegrees, speed: session.speed }
+          ? {
+              from: session.cueBall.pos,
+              degrees: session.aimDegrees,
+              speed: session.speed,
+              side: session.tip.side,
+            }
           : null,
         shots: session.forecast?.shots ?? [],
         targetId: setup ? session.targetId : null,

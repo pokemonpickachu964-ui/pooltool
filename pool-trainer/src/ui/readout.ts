@@ -1,4 +1,6 @@
 import type { Session } from '../app/state';
+import { MAX_TIP_OFFSET } from '../physics/config';
+import type { TipOffset } from '../physics/simulation';
 import { CUE_BALL_ID } from '../physics/World';
 import { pocketName } from '../rendering/geometry';
 
@@ -26,6 +28,16 @@ export const degrees = (radians: number, digits = 1): string =>
 /** Aim in the form shown to the player, always from 0.00 up to 359.99. */
 export const aimText = (aimDegrees: number): string =>
   ((Math.round(aimDegrees * 100) / 100) % 360).toFixed(2);
+
+/** Tip position in words, as percentages of the miscue limit. */
+export function tipText({ side, height }: TipOffset): string {
+  const part = (offset: number, positive: string, negative: string): string[] => {
+    const percent = Math.round((offset / MAX_TIP_OFFSET) * 100);
+    return percent === 0 ? [] : [`${Math.abs(percent)}% ${percent > 0 ? positive : negative}`];
+  };
+  const parts = [...part(height, 'follow', 'draw'), ...part(side, 'right', 'left')];
+  return parts.length > 0 ? parts.join(', ') : 'Centre ball';
+}
 
 /** Turn from one direction to another in degrees, from -180 to 180. Positive is left. */
 export const turnBetween = (from: number, to: number): number =>

@@ -7,7 +7,7 @@ import { nearestLegalPlacement } from '../src/physics/placement';
 import { distance } from '../src/physics/vec';
 import { createWorld, findBall, type World } from '../src/physics/World';
 import { modelRows, statusText } from '../src/ui/Controls';
-import { readShot, turnBetween } from '../src/ui/readout';
+import { readShot, tipText, turnBetween } from '../src/ui/readout';
 
 const finishShot = (session: Session): void => {
   while (session.phase === 'running') session.advance(1 / 60);
@@ -135,6 +135,7 @@ describe('replay', () => {
     session.selectPocket('top-foot');
     session.setAim(3.21);
     session.setSpeed(4);
+    session.setTip({ side: 0.2, height: -0.3 });
     const start = structuredClone(session.world);
     session.strike();
     finishShot(session);
@@ -152,6 +153,7 @@ describe('replay', () => {
     table.release();
     session.setAim(200);
     session.setSpeed(1);
+    session.setTip({ side: 0, height: 0.4 });
     session.selectTarget(9);
     session.selectPocket(null);
 
@@ -160,6 +162,7 @@ describe('replay', () => {
       phase: 'running',
       aimDegrees: 3.21,
       speed: 4,
+      tip: { side: 0.2, height: -0.3 },
       targetId: 2,
       pocketId: 'top-foot',
     });
@@ -199,7 +202,12 @@ describe('replay', () => {
     const fresh = new Session();
     fresh.selectLayout('spread');
     expect(session.world).toStrictEqual(fresh.world);
-    expect(session).toMatchObject({ canReplay: false, targetId: null, pocketId: null });
+    expect(session).toMatchObject({
+      canReplay: false,
+      targetId: null,
+      pocketId: null,
+      tip: { side: 0, height: 0 },
+    });
     expect(session.replay()).toBe(false);
     expect(session.phase).toBe('setup');
   });
@@ -276,9 +284,36 @@ describe('aim adjustment', () => {
     const second = session.forecast;
     expect(second).not.toBe(first);
     session.setSpeed(3);
-    expect(session.forecast).not.toBe(second);
+    const third = session.forecast;
+    expect(third).not.toBe(second);
+    session.setTip({ side: 0.1, height: 0 });
+    expect(session.forecast).not.toBe(third);
     session.spreadId = 'off';
     expect(session.forecast).toBeNull();
+  });
+});
+
+describe('cue tip position', () => {
+  it('is held inside the miscue limit without changing direction', () => {
+    const session = new Session();
+    session.setTip({ side: 0.6, height: -0.8 });
+    expect(session.tip.side).toBeCloseTo(0.3, 12);
+    expect(session.tip.height).toBeCloseTo(-0.4, 12);
+    session.setTip({ side: NaN, height: 0 });
+    expect(session.tip.side).toBeCloseTo(0.3, 12);
+    expect(session.strike()).toBe(true);
+  });
+
+  it('is used by the shot, and described as a share of the limit', () => {
+    const session = new Session();
+    expect(tipText(session.tip)).toBe('Centre ball');
+    session.setTip({ side: -0.1, height: 0.4 });
+    expect(tipText(session.tip)).toBe('80% follow, 20% left');
+    session.setTip({ side: 0.25, height: -0.25 });
+    expect(tipText(session.tip)).toBe('50% draw, 50% right');
+    session.strike();
+    expect(session.cueBall.spin.y).toBeLessThan(0);
+    expect(session.cueBall.spin.z).toBeGreaterThan(0);
   });
 });
 

@@ -35,9 +35,21 @@ export function deepestOverlap(world: World): number {
   return deepest;
 }
 
-/** Kinetic energy per unit mass. */
-export const energy = (world: World): number =>
-  world.balls.reduce((sum, { vel }) => sum + (vel.x ** 2 + vel.y ** 2) / 2, 0);
+/** Turns off friction with the cloth, to look at collisions on their own. */
+export const FRICTIONLESS = { slidingFriction: 0, rollingFriction: 0 } as const;
+
+/** Tip height that starts the cue ball rolling at once instead of sliding. */
+export const NATURAL_ROLL = { side: 0, height: 2 / 5 } as const;
+
+/** Kinetic energy per unit mass, from movement and from spin. */
+export const energy = ({ balls, config }: World): number =>
+  balls.reduce(
+    (sum, { vel, spin }) =>
+      sum +
+      (vel.x ** 2 + vel.y ** 2) / 2 +
+      (config.ballRadius ** 2 * (spin.x ** 2 + spin.y ** 2 + spin.z ** 2)) / 5,
+    0,
+  );
 
 /** Small seeded generator, so randomised tests repeat exactly. */
 export function seededRandom(seed: number): () => number {

@@ -6,7 +6,7 @@ import { Forecast, nearbyShots, predictShot, type BallPath } from '../src/physic
 import { stepWorld, strikeCueBall } from '../src/physics/simulation';
 import { distance, type Vec2 } from '../src/physics/vec';
 import { createWorld, findBall, isAtRest, type World } from '../src/physics/World';
-import { seededRandom } from './helpers';
+import { FRICTIONLESS, seededRandom } from './helpers';
 
 const RAD = Math.PI / 180;
 const R = 0.028575;
@@ -105,17 +105,23 @@ describe('predictions match the live simulation', () => {
       }
     }
     expect(prediction.paths.length).toBeGreaterThan(1);
-    expect(worst).toBeLessThan(1e-8);
+    // Curves are drawn as short straight lines, to within a tenth of a millimetre.
+    expect(worst).toBeLessThan(1e-4);
   });
 });
 
 describe('representative shots', () => {
-  it('predicts a straight pot', () => {
+  it('predicts a straight pot, with the cue ball following it in unless it is drawn back', () => {
     const world = createWorld([
       { id: 0, x: 0.6, y: 0.6 },
       { id: 1, x: 0.2, y: 0.2 },
     ]);
-    const { paths, firstContact, complete } = predictShot(world, 225 * RAD, 1.2)!;
+    const centre = predictShot(world, 225 * RAD, 1.2)!;
+    expect(pathOf(centre.paths, 1).pocketId).toBe('bottom-head');
+    expect(pathOf(centre.paths, 0).pocketId).toBe('bottom-head');
+
+    const draw = { side: 0, height: -0.5 };
+    const { paths, firstContact, complete } = predictShot(world, 225 * RAD, 1.2, draw)!;
     expect(complete).toBe(true);
     expect(pathOf(paths, 1).pocketId).toBe('bottom-head');
     expect(pathOf(paths, 0).pocketId).toBeNull();
@@ -143,7 +149,7 @@ describe('representative shots', () => {
       { id: 2, x: 1.3, y: 0.6 },
       { id: 3, x: 2.2, y: 1.1 },
     ]);
-    const { paths } = predictShot(world, 0, 1)!;
+    const { paths } = predictShot(world, 0, 2.5)!;
     expect(paths.map((path) => path.ballId)).toEqual([0, 1, 2]);
     // Ball 1 stops short after passing its speed to ball 2.
     expect(pathOf(paths, 1).points[1]!.x).toBeCloseTo(1.3 - 2 * R, 10);
@@ -152,6 +158,8 @@ describe('representative shots', () => {
   });
 
   it('predicts a bank shot into the opposite side pocket', () => {
+    // Without friction the bank angle can be worked out by hand.
+    const smooth = { ...FRICTIONLESS, cushionFriction: 0 };
     const world = createWorld([]);
     const { cushionRestitution: e, tableLength: L, tableWidth: W } = world.config;
     const target = { x: 1.6, y: 0.5 };
@@ -163,12 +171,27 @@ describe('representative shots', () => {
     const norm = Math.hypot(drift, 1);
     const angle = Math.atan2(1, drift);
     const cue = { x: target.x - (drift / norm) * 0.3, y: target.y - 0.3 / norm };
-    const { paths } = predictShot(createWorld([{ id: 0, ...cue }, { id: 1, ...target }]), angle, 2)!;
+    const setup = [{ id: 0, ...cue }, { id: 1, ...target }];
+    const { paths } = predictShot(createWorld(setup, smooth), angle, 2)!;
 
     const banked = pathOf(paths, 1);
     expect(banked.pocketId).toBe('bottom-side');
     expect(banked.points).toHaveLength(3);
     expect(banked.points[1]!.y).toBeCloseTo(W - R, 10);
+
+    // With friction the ball still carries its roll into the cushion after it
+    // bounces, so the bank comes back wider and has to be aimed 1.2° straighter.
+    const bankAt = (degrees: number): BallPath => {
+      const [dx, dy] = [Math.cos(degrees * RAD), Math.sin(degrees * RAD)];
+      const behind = { id: 0, x: target.x - 0.3 * dx, y: target.y - 0.3 * dy };
+      const real = createWorld([behind, { id: 1, ...target }]);
+      return pathOf(predictShot(real, degrees * RAD, 2)!.paths, 1);
+    };
+    expect(angle / RAD).toBeCloseTo(98.2, 1);
+    expect(bankAt(98.2).pocketId).not.toBe('bottom-side');
+    const real = bankAt(97);
+    expect(real.pocketId).toBe('bottom-side');
+    expect(real.points.filter(({ y }) => Math.abs(y - (W - R)) < 1e-9)).toHaveLength(1);
   });
 
   it('predicts a scratch', () => {

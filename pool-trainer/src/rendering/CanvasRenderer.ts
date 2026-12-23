@@ -39,7 +39,13 @@ export interface Scene {
   /** Where the cue ball has to be to pot the target, or null. */
   readonly ghost: Vec2 | null;
   /** Cue direction, or null while there is nothing to aim. */
-  readonly aim: { readonly from: Vec2; readonly degrees: number; readonly speed: number } | null;
+  readonly aim: {
+    readonly from: Vec2;
+    readonly degrees: number;
+    readonly speed: number;
+    /** Tip offset to the player's right, as a share of the ball radius. */
+    readonly side: number;
+  } | null;
   /** Ball under the pointer or being dragged. */
   readonly highlightId: number | null;
   /** Where ball centres may go. Shown only during a drag. */
@@ -361,7 +367,7 @@ export class CanvasRenderer {
   }
 
   /** The cue sits behind the ball, drawn back further for faster shots. */
-  private drawCue({ from, degrees, speed }: NonNullable<Scene['aim']>): void {
+  private drawCue({ from, degrees, speed, side }: NonNullable<Scene['aim']>): void {
     const { ctx, viewport, config } = this;
     const { scale } = viewport;
     const at = viewport.toScreen(from);
@@ -372,6 +378,7 @@ export class CanvasRenderer {
     // Screen y points down, and an upright table is turned a quarter turn.
     ctx.rotate(-angle - (viewport.portrait ? Math.PI / 2 : 0));
     ctx.scale(scale, scale);
+    ctx.translate(0, side * config.ballRadius);
     const taper = (from: number, to: number, color: string): void => {
       const half = (d: number): number => 0.0065 + (0.009 * (d - tip)) / CUE_LENGTH;
       ctx.beginPath();
