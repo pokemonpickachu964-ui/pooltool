@@ -1,10 +1,10 @@
 {
-  // Compiles the simulation core with no DOM types available, so any use of
+  // Compiles the simulation core and picture analysis with no DOM types available, so any use of
   // Canvas, window or document inside these modules is a build error.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2022"],
     "types": []
   },
-  "include": ["src/physics", "src/app/state.ts", "src/app/types.ts", "src/input/PracticeTable.ts"]
+  "include": ["src/physics", "src/vision", "src/app/state.ts", "src/app/types.ts", "src/input/PracticeTable.ts"]
 }

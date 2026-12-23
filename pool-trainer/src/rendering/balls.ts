@@ -18,9 +18,17 @@ const COLORS = [
 export const ballColor = (id: number): string =>
   id === CUE_BALL_ID ? IVORY : COLORS[(id - 1) % 8]!;
 
+const COLOR_NAMES = ['yellow', 'blue', 'red', 'purple', 'orange', 'green', 'maroon', 'black'];
+
 export const isStripe = (id: number): boolean => id > 8;
 
 export const ballName = (id: number): string => (id === CUE_BALL_ID ? 'cue ball' : `ball ${id}`);
+
+/** Describes a ball by number and paint, such as "11, red stripe". */
+export const ballLabel = (id: number): string =>
+  id === CUE_BALL_ID
+    ? 'Cue ball'
+    : `${id}, ${COLOR_NAMES[(id - 1) % 8]!}${isStripe(id) ? ' stripe' : ''}`;
 
 /** Draws one ball in canvas pixels. The number is what identifies it, not the colour. */
 export function drawBall(

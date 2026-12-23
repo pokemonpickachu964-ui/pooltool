@@ -16,84 +16,138 @@
         <select id="spread"></select>
         <label for="layout">Layout</label>
         <select id="layout"></select>
+        <label for="view" hidden>View</label>
+        <select id="view" hidden>
+          <option value="picture">On the picture</option>
+          <option value="table">Practice table</option>
+        </select>
         <button id="reset" type="button">Reset table</button>
+        <button id="capture" type="button">Capture screen</button>
       </div>
     </header>
 
+    <div id="notice" class="notice" role="status" hidden>
+      <p></p>
+      <button id="dismiss" type="button">Dismiss</button>
+    </div>
+
     <main>
-      <canvas id="table" role="img" aria-label="Practice pool table seen from above"></canvas>
-
-      <section class="console" aria-label="Shot controls">
-        <div class="report">
-          <p id="status" role="status"></p>
-          <div id="tray" class="tray"></div>
-        </div>
-
-        <div class="spin" role="group" aria-labelledby="spin-title">
-          <span id="spin-title">Cue tip</span>
-          <div id="spin-pad" class="pad">
-            <input id="spin-height" type="range" min="-100" max="100" aria-label="Follow or draw" />
-            <input id="spin-side" type="range" min="-100" max="100" aria-label="Right or left side" />
+      <section id="review" aria-labelledby="review-title" hidden>
+        <canvas
+          id="picture"
+          tabindex="0"
+          role="img"
+          aria-label="Captured picture with the table edges, pockets and balls that were found. Arrow keys move the selected ball."
+        ></canvas>
+        <div class="console review">
+          <div class="report">
+            <h2 id="review-title">Check the picture</h2>
+            <div id="review-messages" role="status"></div>
           </div>
-          <output id="spin-value" for="spin-height spin-side"></output>
-        </div>
-
-        <dl class="readout">
-          <div>
-            <dt>Cut angle</dt>
-            <dd id="cut"></dd>
-            <dd id="cut-note" class="note"></dd>
-          </div>
-          <div>
-            <dt>Aim to pot</dt>
-            <dd id="needed"></dd>
-            <dd id="needed-note" class="note"></dd>
-          </div>
-          <div>
-            <dt>Nearby shots that pot it</dt>
-            <dd id="pots"></dd>
-            <dd id="pots-note" class="note"></dd>
-          </div>
-          <div id="scratch-cell">
-            <dt>Nearby shots that scratch</dt>
-            <dd id="scratch"></dd>
-            <dd id="scratch-note" class="note" aria-live="polite"></dd>
-          </div>
-        </dl>
-
-        <div class="controls">
-          <div class="field">
-            <label for="target">Ball</label>
-            <select id="target"></select>
-          </div>
-
-          <div class="field">
-            <label for="pocket">Pocket</label>
-            <select id="pocket"></select>
-          </div>
-
-          <div class="field speed">
-            <label for="speed">Speed</label>
-            <output id="speed-value" for="speed"></output>
-            <input id="speed" type="range" step="0.1" />
-          </div>
-
-          <div class="field">
-            <label for="aim">Aim angle</label>
-            <div class="stepper">
-              <button id="aim-right" type="button" aria-label="Turn aim 0.1 degrees right">−0.1</button>
-              <span class="unit-input">
-                <input id="aim" type="number" step="any" inputmode="decimal" />
-                <span aria-hidden="true">°</span>
-              </span>
-              <button id="aim-left" type="button" aria-label="Turn aim 0.1 degrees left">+0.1</button>
+          <div class="fixes">
+            <div id="found" class="tray" role="group" aria-label="Balls found"></div>
+            <div class="row">
+              <div class="field">
+                <label for="ball-number">Selected ball</label>
+                <select id="ball-number"></select>
+              </div>
+              <button id="accept-ball" type="button">Looks right</button>
+              <button id="remove-ball" type="button">Remove ball</button>
+              <button id="add-ball" type="button" aria-pressed="false">Add ball</button>
+              <button id="find-balls" type="button">Find balls</button>
+            </div>
+            <div class="row">
+              <div class="field">
+                <label for="ball-size">Ball size</label>
+                <select id="ball-size"></select>
+              </div>
+              <button id="turn-table" type="button">Swap long sides</button>
+              <button id="zoom" type="button">Show whole picture</button>
             </div>
           </div>
-
-          <button id="strike" class="primary" type="button">Strike</button>
-          <button id="replay" type="button">Replay shot</button>
+          <div class="finish">
+            <button id="use-setup" class="primary" type="button">Use this setup</button>
+            <button id="retake" type="button">Capture again</button>
+            <button id="cancel-review" type="button">Cancel</button>
+          </div>
         </div>
       </section>
+
+      <div id="practice">
+        <canvas id="table" role="img" aria-label="Practice pool table seen from above"></canvas>
+
+        <section class="console" aria-label="Shot controls">
+          <div class="report">
+            <p id="status" role="status"></p>
+            <div id="tray" class="tray"></div>
+          </div>
+
+          <div class="spin" role="group" aria-labelledby="spin-title">
+            <span id="spin-title">Cue tip</span>
+            <div id="spin-pad" class="pad">
+              <input id="spin-height" type="range" min="-100" max="100" aria-label="Follow or draw" />
+              <input id="spin-side" type="range" min="-100" max="100" aria-label="Right or left side" />
+            </div>
+            <output id="spin-value" for="spin-height spin-side"></output>
+          </div>
+
+          <dl class="readout">
+            <div>
+              <dt>Cut angle</dt>
+              <dd id="cut"></dd>
+              <dd id="cut-note" class="note"></dd>
+            </div>
+            <div>
+              <dt>Aim to pot</dt>
+              <dd id="needed"></dd>
+              <dd id="needed-note" class="note"></dd>
+            </div>
+            <div>
+              <dt>Nearby shots that pot it</dt>
+              <dd id="pots"></dd>
+              <dd id="pots-note" class="note"></dd>
+            </div>
+            <div id="scratch-cell">
+              <dt>Nearby shots that scratch</dt>
+              <dd id="scratch"></dd>
+              <dd id="scratch-note" class="note" aria-live="polite"></dd>
+            </div>
+          </dl>
+
+          <div class="controls">
+            <div class="field">
+              <label for="target">Ball</label>
+              <select id="target"></select>
+            </div>
+
+            <div class="field">
+              <label for="pocket">Pocket</label>
+              <select id="pocket"></select>
+            </div>
+
+            <div class="field speed">
+              <label for="speed">Speed</label>
+              <output id="speed-value" for="speed"></output>
+              <input id="speed" type="range" step="0.1" />
+            </div>
+
+            <div class="field">
+              <label for="aim">Aim angle</label>
+              <div class="stepper">
+                <button id="aim-right" type="button" aria-label="Turn aim 0.1 degrees right">−0.1</button>
+                <span class="unit-input">
+                  <input id="aim" type="number" step="any" inputmode="decimal" />
+                  <span aria-hidden="true">°</span>
+                </span>
+                <button id="aim-left" type="button" aria-label="Turn aim 0.1 degrees left">+0.1</button>
+              </div>
+            </div>
+
+            <button id="strike" class="primary" type="button">Strike</button>
+            <button id="replay" type="button">Replay shot</button>
+          </div>
+        </section>
+      </div>
 
       <div class="notes">
         <section aria-labelledby="reading-title">
@@ -113,6 +167,17 @@
             The counts are not your odds. They cover aim and speed only, and rely on the table
             values listed here. The cue tip position is taken as exact.
           </p>
+          <h2>Capturing a table</h2>
+          <p>
+            Capture screen asks your browser for a window or screen, takes one picture and stops
+            sharing. The picture stays on this device and is gone when you close the page. If you
+            share a whole screen, make sure this window is not covering the table.
+          </p>
+          <p>
+            The app looks for coloured cloth seen from straight above. It can mistake drawn lines and
+            markers for balls, and guess numbers wrongly, so check everything before you use it. It is
+            for practice and review, not for live games against other people.
+          </p>
           <h2>Using spin</h2>
           <p>
             The cue tip control shows the cue ball as you see it down the cue. High on the ball gives
@@ -128,7 +193,8 @@
         <section aria-labelledby="model-title">
           <h2 id="model-title">What the simulation assumes</h2>
           <p>
-            These are typical values, not measurements of your table. Expect real balls to differ,
+            These are typical values, not measurements of your table. Only the ball size can come from
+            a picture, and the pockets are then scaled to match. Expect real balls to differ,
             more so after each collision.
           </p>
           <dl id="model"></dl>
@@ -155,7 +221,7 @@
           <ul class="planned">
             <li><span>Sending a ball to a chosen point</span> <em>Planned</em></li>
             <li><span>Stop-here targets and shot search</span> <em>Planned</em></li>
-            <li><span>Table setup from your own photos and videos</span> <em>Planned</em></li>
+            <li><span>Table setup from photo and video files</span> <em>Planned</em></li>
           </ul>
         </section>
       </div>

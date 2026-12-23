@@ -16,6 +16,8 @@ export interface ControlsOptions {
   readonly onChange: () => void;
   /** The balls were put somewhere else, by a reset, a new layout or a replay. */
   readonly onRestart: () => void;
+  /** The player switched between the picture and the practice table. */
+  readonly onViewChange: () => void;
 }
 
 const list = new Intl.ListFormat('en-GB', { type: 'conjunction' });
@@ -27,6 +29,9 @@ export function statusText(session: Session, draggedId: number | null): string {
     return 'The cue ball went in a pocket. Put it back to shoot again.';
   }
   const shot = session.lastShot;
+  if (!shot && session.captured) {
+    return 'This is the setup from your picture. Click a ball and a pocket, or press the cloth to aim.';
+  }
   if (!shot) return 'Drag balls to set up the table. Press the cloth to aim, or click a ball and a pocket.';
   const pocketed = shot.pocketed.filter((id) => id !== CUE_BALL_ID).map(String);
   const noun = pocketed.length === 1 ? 'ball' : 'balls';
@@ -65,6 +70,10 @@ function element<T extends Element>(selector: string): T {
 
 /** Binds the page's form controls to the session. */
 export class Controls {
+  /** Draw results on the captured picture, while the setup comes from one. */
+  showPicture = true;
+  private readonly view = element<HTMLSelectElement>('#view');
+  private readonly viewLabel = element<HTMLElement>('label[for="view"]');
   private readonly status = element<HTMLElement>('#status');
   private readonly tray = element<HTMLElement>('#tray');
   private readonly layout = element<HTMLSelectElement>('#layout');
@@ -85,6 +94,7 @@ export class Controls {
   private trayKey = '';
   private targetKey = '';
   private pocketKey = '';
+  private config: PhysicsConfig | null = null;
 
   constructor(
     private readonly session: Session,
@@ -92,8 +102,13 @@ export class Controls {
   ) {
     for (const { id, name } of LAYOUTS) this.layout.add(new Option(name, id));
     this.layout.addEventListener('change', () => {
-      session.selectLayout(LAYOUTS[this.layout.selectedIndex]!.id);
+      const layout = LAYOUTS.find(({ id }) => id === this.layout.value);
+      if (layout) session.selectLayout(layout.id);
       options.onRestart();
+    });
+    this.view.addEventListener('change', () => {
+      this.showPicture = this.view.value === 'picture';
+      options.onViewChange();
     });
     element<HTMLButtonElement>('#reset').addEventListener('click', () => {
       session.reset();
@@ -165,17 +180,6 @@ export class Controls {
       session.replay();
       options.onRestart();
     });
-
-    const rows = modelRows(session.world.config).map(([term, value]) => {
-      const row = document.createElement('div');
-      const dt = document.createElement('dt');
-      const dd = document.createElement('dd');
-      dt.textContent = term;
-      dd.textContent = value;
-      row.append(dt, dd);
-      return row;
-    });
-    element('#model').replaceChildren(...rows);
   }
 
   update(draggedId: number | null, portrait: boolean): void {
@@ -185,7 +189,8 @@ export class Controls {
     const status = statusText(session, draggedId);
     if (this.status.textContent !== status) this.status.textContent = status;
 
-    this.layout.value = session.layoutId;
+    this.updateLayouts();
+    this.updateModel();
     this.speed.value = String(session.speed);
     this.speedValue.textContent = `${session.speed.toFixed(1)} m/s`;
     this.speed.setAttribute('aria-valuetext', `${session.speed.toFixed(1)} metres per second`);
@@ -208,6 +213,34 @@ export class Controls {
     this.scratchCell.classList.toggle('warning', scratch.warning === true);
 
     this.updateTray();
+  }
+
+  /** Lists the setup from the picture next to the built-in layouts while it is in use. */
+  private updateLayouts(): void {
+    const { captured, layoutId } = this.session;
+    const listed = this.layout.querySelector<HTMLOptionElement>('[value="captured"]');
+    if (captured && !listed) this.layout.add(new Option(captured.name, 'captured'), 0);
+    else if (captured && listed) listed.textContent = captured.name;
+    else listed?.remove();
+    this.layout.value = captured ? 'captured' : layoutId;
+    this.view.hidden = this.viewLabel.hidden = captured === null;
+    this.view.value = this.showPicture ? 'picture' : 'table';
+  }
+
+  private updateModel(): void {
+    const { config } = this.session.world;
+    if (config === this.config) return;
+    this.config = config;
+    const rows = modelRows(config).map(([term, value]) => {
+      const row = document.createElement('div');
+      const dt = document.createElement('dt');
+      const dd = document.createElement('dd');
+      dt.textContent = term;
+      dd.textContent = value;
+      row.append(dt, dd);
+      return row;
+    });
+    element('#model').replaceChildren(...rows);
   }
 
   private show(id: string, { value, note }: Reading): void {

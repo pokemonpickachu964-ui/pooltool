@@ -1,10 +1,12 @@
 # Pool Trainer
 
-A standalone pool practice table. Set up balls, choose a ball and a pocket, see where
-your shot and small variations of it would go, then play it. It runs in your browser
-on your own computer and needs no connection once installed.
+A standalone pool practice table. Set up balls, or capture a picture of a table and check
+what was found in it. Choose a ball and a pocket, see where your shot and small variations
+of it would go, then play it. It runs in your browser on your own computer and needs no
+connection once installed.
 
-**Status: Phases 1 and 2 are built. Phases 3 and 4 are planned and not implemented.**
+**Status: Phases 1 and 2 are built. Phase 4 is partly built: screen capture only. Phase 3 is
+planned and not implemented.**
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -12,7 +14,8 @@ on your own computer and needs no connection once installed.
 | 2 | Ball and pocket selection, path prediction, cut angles, ghost ball, replay | Done |
 | – | Spin: follow, draw and side, with sliding and cushion friction | Done |
 | 3 | Stop-here targets and shot search | Planned |
-| 4 | OpenCV.js analysis of images and video you supply | Planned |
+| 4 | Table setup from a screen or window capture, with correction | Done |
+| 4 | Table setup from image files, video files and a camera | Planned |
 
 Sending a ball to a chosen point instead of a pocket is also planned.
 
@@ -74,6 +77,60 @@ policy makes the browser refuse every network connection from the page.
 Angles run counter-clockwise from the table's long axis, and 0° points at the foot rail.
 So +0.1 turns left as you look down the cue.
 
+## Capturing a table
+
+1. Press **Capture screen** and choose a window, tab or screen in your browser's own dialog.
+   The app takes one picture and stops sharing.
+2. **Check the picture.** The outline should follow the inner edges of the cushions, and the
+   green circles should sit on the pockets. Items marked with an orange dashed ring and a
+   question mark are uncertain.
+   - Drag a corner or ball to move it. The arrow keys move the selected one by a pixel, or by
+     10 with Shift. Delete removes a ball.
+   - **Looks right** confirms a ball. **Add ball** places one that was missed.
+   - Choose another number if it is wrong. If that number is taken, the two balls swap.
+   - **Swap long sides** is for a table whose long rails were taken for the short ones.
+   - **Find balls** looks again inside the outline. It replaces the current balls.
+3. Press **Use this setup**. The balls go to the practice table at their real positions, and
+   the usual prediction is drawn on the picture. **View** switches to the plain table.
+   **Reset table** returns to the captured setup.
+
+The setup cannot be used without a table outline and a cue ball, or while a ball is outside the
+outline or has nowhere to go. Uncertain balls do not block it, but the button says how many are
+unchecked. Once a ball has moved, the picture fades, because it no longer shows the table.
+
+### Browsers and permissions
+
+| Where | What to expect |
+|---|---|
+| Chrome, Edge, Firefox or Safari on a computer | These offer screen capture. Your browser asks what to share every time |
+| macOS | Also allow the browser under System Settings, Privacy & Security, Screen Recording, then restart it |
+| Phones and tablets | Most browsers there have no screen capture. The app says so |
+| Inside another page's frame | Works only if that page allows it. Otherwise open the app in its own tab |
+
+The page must come from `localhost`, `https` or the built `dist/index.html`. The whole flow has
+been run only in Chromium on Linux with a simulated screen. The dialog and permissions on
+Windows, macOS, Firefox and Safari have not been tested.
+
+### What happens to the picture
+
+It stays in the page's memory, is never saved or sent, and is gone when you capture again or close
+the page. Each capture opens a new share and closes it before anything is analysed. A share that
+ended, sent nothing, or shows a single flat colour is refused with a message.
+
+### What it can and cannot find
+
+- **Cloth has to have a colour**, and all four cushions must be visible. It works best seen from
+  above. Slanted views work in tests on drawn tables, but photos from a player's position do not.
+- **It expects a table twice as long as it is wide**, and treats it as 2.54 × 1.27 m.
+- **Drawn lines, markers and cues can be taken for balls**, and balls under them can be missed.
+- **Numbers are guessed from colour.** 3 and 7, or a stripe and a solid of one colour, are easily
+  confused. In a tight rack most numbers are guesses.
+- **Ball size is measured from the picture**, and pockets are scaled with it, because tables on
+  screen often have oversized balls. Ball size under the picture switches to a standard ball.
+- **A pixel is several millimetres.** On a table 800 pixels long it is 3 mm, and one or two pixels
+  of error can change a shot, as the figures under Known limitations show.
+- Shadows and photographs give the worst results. Check every ball.
+
 ## Predictions
 
 The app plays your shot on a copy of the table, using the same code that moves the real
@@ -102,7 +159,8 @@ it: five angles by three speeds, across the range set under Nearby shots.
 
 SI units throughout: metres, seconds, metres per second. All balls have equal mass, so
 mass cancels out. Every value lives in `src/physics/config.ts`, and the app displays the
-main ones from the same object.
+main ones from the same object. A captured setup can replace the ball size, and the pocket sizes
+in proportion.
 
 | Quantity | Value | Meaning |
 |---|---|---|
@@ -175,7 +233,7 @@ at any frame rate.
 
 - **Aiming at a full rack at high speed is slower.** Each prediction simulates a whole break
   15 times, so the frame rate can dip and the faint lines arrive a moment after the main one.
-- **Balls can only be positioned with a pointer.** Selection, aim, speed, spin and all buttons work
+- **On the practice table, balls can only be positioned with a pointer.** Selection, aim, speed, spin and all buttons work
   from the keyboard.
 
 ## Project layout
@@ -184,24 +242,30 @@ at any frame rate.
 pool-trainer/
   index.html
   vite.config.ts           build settings, offline policy
-  tsconfig.physics.json    compiles the simulation with no DOM types
+  tsconfig.physics.json    compiles the simulation and vision with no DOM types
   src/
     main.ts
     app/        App.ts (frame loop)  state.ts (session)  types.ts
     physics/    config.ts  table.ts  World.ts  collisions.ts
                 simulation.ts  prediction.ts  aiming.ts
                 placement.ts  layouts.ts  vec.ts
-    rendering/  CanvasRenderer.ts  geometry.ts  balls.ts
+    capture/    screen.ts (browser capture)  capture.ts (frame rules)  messages.ts
+    vision/     picture.ts  findTable.ts  findBalls.ts
+                mapping.ts (pixels to metres)  draft.ts (corrections, conversion)
+    rendering/  CanvasRenderer.ts  DraftRenderer.ts  geometry.ts  balls.ts
     input/      PracticeTable.ts (drag and aim rules)  pointer.ts (browser events)
-    ui/         Controls.ts  SpinPad.ts  readout.ts  styles.css
+    ui/         Controls.ts  Review.ts  SpinPad.ts  readout.ts  styles.css
   tests/        physics.test.ts  spin.test.ts  prediction.test.ts
-                session.test.ts  helpers.ts
+                session.test.ts  vision.test.ts  draft.test.ts
+                capture.test.ts  helpers.ts  pictures.ts (draws test tables)
 ```
 
-`vision/` arrives with Phase 4. OpenCV.js is not installed yet because nothing uses it.
+The detector is this project's own code. OpenCV.js was left out: it is 13 MB, and it generates code
+while running, which the built page's content security policy blocks.
 
 ## Scope
 
-Pool Trainer works only on its own practice table. It does not read, control or draw over
-other programs, send input to them, collect usage data, or download code. Phase 4 will
-accept only media you choose to import.
+Pool Trainer is for practice and review, not for live games against other people. It works on its
+own practice table and on pictures you choose to capture, one at a time. It never captures in the
+background. It does not control or draw over other programs, read their memory, send input to
+them, collect usage data, upload anything, or download code.

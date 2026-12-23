@@ -1,13 +1,39 @@
+import { CaptureError } from '../capture/capture';
+import { CAPTURE_MESSAGES } from '../capture/messages';
+import { captureScreen } from '../capture/screen';
 import { PracticeTable } from '../input/PracticeTable';
 import { attachPointer } from '../input/pointer';
 import { placementRegion } from '../physics/placement';
 import { findBall, isOnTable } from '../physics/World';
-import { CanvasRenderer } from '../rendering/CanvasRenderer';
+import { CanvasRenderer, type TablePicture } from '../rendering/CanvasRenderer';
 import { Controls } from '../ui/Controls';
+import { Review } from '../ui/Review';
+import { Draft } from '../vision/draft';
+import type { Picture } from '../vision/picture';
 import { Session } from './state';
 
 /** Time per frame for simulating nearby shots, leaving the rest for drawing (ms). */
 const PREDICTION_BUDGET_MS = 8;
+
+function toCanvas({ width, height, data }: Picture): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const image = canvas.getContext('2d')!.createImageData(width, height);
+  image.data.set(data);
+  canvas.getContext('2d')!.putImageData(image, 0, 0);
+  return canvas;
+}
+
+/**
+ * Lets the browser paint before the main thread is busy for a while. Choosing a window
+ * can put this page in the background, where nothing is painted, so the wait is limited.
+ */
+const afterPaint = (): Promise<void> =>
+  new Promise((done) => {
+    requestAnimationFrame(() => setTimeout(done, 0));
+    setTimeout(done, 200);
+  });
 
 /** Wires the session, input, renderer and controls together and runs the frame loop. */
 export class App {
@@ -20,6 +46,13 @@ export class App {
     this.session.world.table,
   );
   private readonly controls: Controls;
+  private readonly review: Review;
+  private readonly notice = document.querySelector<HTMLElement>('#notice')!;
+  private readonly captureButton = document.querySelector<HTMLButtonElement>('#capture')!;
+  /** The picture the current setup came from, or null for a built-in layout. */
+  private picture: TablePicture | null = null;
+  /** True while a capture is being taken or read. */
+  private capturing = false;
   private hovered: { ballId: number | null; pocketId: string | null } = {
     ballId: null,
     pocketId: null,
@@ -33,12 +66,24 @@ export class App {
   constructor() {
     this.controls = new Controls(this.session, {
       onChange: () => this.refresh(),
-      onRestart: () => {
-        this.table.cancel();
-        this.renderer.clearDrops();
-        this.refresh();
-      },
+      onRestart: () => this.restart(),
+      onViewChange: () => this.restart(),
     });
+    this.review = new Review({
+      onUse: (setup, { corners }, image) => {
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        this.picture = { image, corners };
+        this.session.useCaptured({ ...setup, name: `Picture, ${time}` });
+        this.controls.showPicture = true;
+        this.setReviewing(false);
+        this.restart();
+        this.canvas.scrollIntoView({ block: 'nearest' });
+      },
+      onCancel: () => this.setReviewing(false),
+      onRetake: () => void this.capture(),
+    });
+    this.captureButton.addEventListener('click', () => void this.capture());
+    document.querySelector('#dismiss')!.addEventListener('click', () => this.say(null));
     attachPointer({
       canvas: this.canvas,
       table: this.table,
@@ -55,6 +100,56 @@ export class App {
     new ResizeObserver(() => this.resize()).observe(this.canvas);
     // Ball numbers are drawn on the canvas, which does not reflow when a font arrives.
     void document.fonts.load('700 12px Archivo').then(() => this.refresh());
+    this.refresh();
+  }
+
+  /** Shows a message above the table, or clears it. */
+  private say(text: string | null): void {
+    this.notice.hidden = text === null;
+    this.notice.querySelector('p')!.textContent = text ?? '';
+  }
+
+  private setReviewing(reviewing: boolean): void {
+    if (!reviewing) this.review.close();
+    document.querySelector<HTMLElement>('#review')!.hidden = !reviewing;
+    document.querySelector<HTMLElement>('#practice')!.hidden = reviewing;
+    document.querySelector<HTMLElement>('.setup')!.hidden = reviewing;
+  }
+
+  /** Takes one picture after the player asks for it and opens it for checking. */
+  private async capture(): Promise<void> {
+    if (this.capturing) return;
+    this.capturing = true;
+    this.captureButton.disabled = true;
+    // An earlier picture that was never accepted is dropped first, so it cannot be
+    // mistaken for the new one if this capture fails.
+    this.setReviewing(false);
+    this.say('Choose the window that shows the table. One picture is taken, then sharing ends.');
+    try {
+      const picture = await captureScreen();
+      this.say('Looking for the table and balls…');
+      await afterPaint();
+      const draft = new Draft(picture);
+      this.setReviewing(true);
+      this.review.open(draft, toCanvas(picture));
+      this.say(null);
+    } catch (error) {
+      this.setReviewing(false);
+      this.say(CAPTURE_MESSAGES[error instanceof CaptureError ? error.problem : 'failed']);
+      if (!(error instanceof CaptureError)) throw error;
+    } finally {
+      this.capturing = false;
+      this.captureButton.disabled = false;
+    }
+  }
+
+  /** Call after the balls were put somewhere else or another view was chosen. */
+  private restart(): void {
+    this.table.cancel();
+    if (!this.session.captured) this.picture = null;
+    const { config, table } = this.session.world;
+    this.renderer.show(config, table, this.controls.showPicture ? this.picture : null);
+    this.resize();
     this.refresh();
   }
 
@@ -151,6 +246,7 @@ export class App {
         pocketId: session.pocketId,
         ghost: plan && plan.problem === null ? plan.ghost : null,
         highlightId,
+        pictureIsOld: !session.matchesPicture,
         region: draggedId === null ? null : placementRegion(session.world),
       },
       now,

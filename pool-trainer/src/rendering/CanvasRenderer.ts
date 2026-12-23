@@ -5,7 +5,16 @@ import type { Table } from '../physics/table';
 import type { Vec2 } from '../physics/vec';
 import { CUE_BALL_ID } from '../physics/World';
 import { drawBall } from './balls';
-import { createViewport, distanceToBounds, RAIL_WIDTH, type Viewport } from './geometry';
+import type { Corners } from '../vision/mapping';
+import {
+  createPictureViewport,
+  createViewport,
+  distanceToBounds,
+  fitPicture,
+  RAIL_WIDTH,
+  regionAround,
+  type Viewport,
+} from './geometry';
 
 const CLOTH = '#2a6e72';
 const CUSHION = '#1f575b';
@@ -48,8 +57,16 @@ export interface Scene {
   } | null;
   /** Ball under the pointer or being dragged. */
   readonly highlightId: number | null;
+  /** True if the balls have moved since the picture on show was taken. */
+  readonly pictureIsOld: boolean;
   /** Where ball centres may go. Shown only during a drag. */
   readonly region: { minX: number; maxX: number; minY: number; maxY: number } | null;
+}
+
+/** A captured picture and where the table is in it. */
+export interface TablePicture {
+  readonly image: HTMLCanvasElement;
+  readonly corners: Corners;
 }
 
 interface Drop {
@@ -59,23 +76,35 @@ interface Drop {
   readonly start: number;
 }
 
-/** Draws the practice table. Reads simulation state and never changes it. */
+/**
+ * Draws the practice table, or the same table laid over a captured picture. Reads
+ * simulation state and never changes it.
+ */
 export class CanvasRenderer {
   viewport: Viewport;
   private readonly ctx: CanvasRenderingContext2D;
   /** The table itself, redrawn only when the canvas size changes. */
   private readonly backdrop = document.createElement('canvas');
   private drops: Drop[] = [];
+  private picture: TablePicture | null = null;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    private readonly config: PhysicsConfig,
-    private readonly table: Table,
+    private config: PhysicsConfig,
+    private table: Table,
   ) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('This browser does not support the 2D canvas.');
     this.ctx = ctx;
     this.viewport = createViewport(1, 1, config, 0);
+  }
+
+  /** Changes what is drawn. Call `resize` afterwards to lay it out. */
+  show(config: PhysicsConfig, table: Table, picture: TablePicture | null): void {
+    this.config = config;
+    this.table = table;
+    this.picture = picture;
+    this.drops = [];
   }
 
   resize(width: number, height: number, pixelRatio: number): void {
@@ -84,8 +113,24 @@ export class CanvasRenderer {
       target.height = Math.round(height * pixelRatio);
       target.getContext('2d')!.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     }
-    this.viewport = createViewport(width, height, this.config, width < 640 ? 8 : 20);
-    this.drawTable(this.backdrop.getContext('2d')!);
+    const { picture } = this;
+    const backdrop = this.backdrop.getContext('2d')!;
+    if (picture) {
+      const { image, corners } = picture;
+      this.viewport = createPictureViewport(width, height, this.config, corners, image);
+      const region = regionAround(corners, image);
+      const { scale, toScreen } = fitPicture(region, width, height);
+      const at = toScreen(region);
+      backdrop.clearRect(0, 0, width, height);
+      backdrop.drawImage(
+        image,
+        region.x, region.y, region.width, region.height,
+        at.x, at.y, region.width * scale, region.height * scale,
+      );
+    } else {
+      this.viewport = createViewport(width, height, this.config, width < 640 ? 8 : 20);
+      this.drawTable(backdrop);
+    }
   }
 
   startDrop(id: number, from: Vec2, pocketId: string, now: number): void {
@@ -102,7 +147,10 @@ export class CanvasRenderer {
     const { ctx, viewport } = this;
     const { width, height, ballRadius } = viewport;
     ctx.clearRect(0, 0, width, height);
+    // Balls in an old picture are faded, so they are not taken for the ones in play.
+    ctx.globalAlpha = this.picture && scene.pictureIsOld ? 0.35 : 1;
     ctx.drawImage(this.backdrop, 0, 0, width, height);
+    ctx.globalAlpha = 1;
 
     this.drops = this.drops.filter((drop) => now - drop.start < DROP_MS);
     for (const drop of this.drops) this.drawDrop(drop, now);
@@ -338,11 +386,17 @@ export class CanvasRenderer {
   }
 
   private drawRegion(region: NonNullable<Scene['region']>): void {
-    const a = this.viewport.toScreen({ x: region.minX, y: region.minY });
-    const b = this.viewport.toScreen({ x: region.maxX, y: region.maxY });
-    this.ctx.strokeStyle = 'rgb(255 255 255 / 0.4)';
-    this.ctx.lineWidth = 1;
-    this.ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    const { ctx } = this;
+    const { minX, maxX, minY, maxY } = region;
+    ctx.beginPath();
+    for (const [x, y] of [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]] as const) {
+      const p = this.viewport.toScreen({ x, y });
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = 'rgb(255 255 255 / 0.4)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
 
   /** Shows direction only. Used when predictions are hidden. */
@@ -375,8 +429,12 @@ export class CanvasRenderer {
     const tip = config.ballRadius + 0.012 + speed * 0.03;
     ctx.save();
     ctx.translate(at.x, at.y);
-    // Screen y points down, and an upright table is turned a quarter turn.
-    ctx.rotate(-angle - (viewport.portrait ? Math.PI / 2 : 0));
+    // Taken from the screen, because the table may be upright or seen at a slant.
+    const ahead = viewport.toScreen({
+      x: from.x + Math.cos(angle) * 0.01,
+      y: from.y + Math.sin(angle) * 0.01,
+    });
+    ctx.rotate(Math.atan2(ahead.y - at.y, ahead.x - at.x));
     ctx.scale(scale, scale);
     ctx.translate(0, side * config.ballRadius);
     const taper = (from: number, to: number, color: string): void => {

@@ -10,7 +10,7 @@ import {
   type SimEvent,
   type TipOffset,
 } from '../physics/simulation';
-import type { Vec2 } from '../physics/vec';
+import { distance, type Vec2 } from '../physics/vec';
 import {
   cloneWorld,
   createWorld,
@@ -23,6 +23,7 @@ import {
 } from '../physics/World';
 import {
   SPREADS,
+  type CapturedSetup,
   type PocketDrop,
   type SessionPhase,
   type ShotResult,
@@ -48,6 +49,8 @@ interface ShotSetup {
 /** Everything the app knows about the current practice session. Contains no DOM code. */
 export class Session {
   layoutId: LayoutId = 'rack';
+  /** The setup read from a picture while it is in use, or null for a built-in layout. */
+  captured: CapturedSetup | null = null;
   world: World = worldFor('rack');
   phase: SessionPhase = 'setup';
   /** Degrees counter-clockwise from the table's long axis, in [0, 360). */
@@ -72,11 +75,13 @@ export class Session {
   private forecastCache: { key: string; forecast: Forecast } | null = null;
 
   /**
-   * Restores the selected layout and clears the aim, spin, selection, shot result
+   * Restores the selected layout, or the setup from the picture, and clears the aim, spin, selection, shot result
    * and replay. The speed and spread settings are kept.
    */
   reset(): void {
-    this.world = worldFor(this.layoutId);
+    this.world = this.captured
+      ? createWorld(this.captured.placements, this.captured.config)
+      : worldFor(this.layoutId);
     this.phase = 'setup';
     this.aimDegrees = INITIAL_AIM_DEGREES;
     this.tip = CENTRE_BALL;
@@ -86,11 +91,39 @@ export class Session {
     this.shotSetup = null;
     this.pocketed = [];
     this.stepper.reset();
+    if (this.captured) this.aimAtNearest();
   }
 
   selectLayout(layoutId: LayoutId): void {
     this.layoutId = layoutId;
+    this.captured = null;
     this.reset();
+  }
+
+  /** Puts a setup read from a picture on the table. Reset then returns to it. */
+  useCaptured(setup: CapturedSetup): void {
+    this.captured = setup;
+    this.reset();
+  }
+
+  /** A ball to aim at first. Along the table, as the layouts do, is no use for a real setup. */
+  private aimAtNearest(): void {
+    const from = this.cueBall.pos;
+    const [nearest] = this.world.balls
+      .filter((ball) => ball.id !== CUE_BALL_ID)
+      .sort((a, b) => distance(a.pos, from) - distance(b.pos, from));
+    if (nearest) this.aimAt(nearest.pos);
+  }
+
+  /** True while every ball is where the picture shows it. */
+  get matchesPicture(): boolean {
+    return (
+      this.captured !== null &&
+      this.captured.placements.every(({ id, x, y }) => {
+        const ball = findBall(this.world, id);
+        return ball !== undefined && isOnTable(ball) && ball.pos.x === x && ball.pos.y === y;
+      })
+    );
   }
 
   setSpeed(speed: number): void {

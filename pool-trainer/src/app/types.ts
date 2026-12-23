@@ -1,3 +1,5 @@
+import type { TableSetup } from '../vision/draft';
+
 /** 'setup' while the balls are still and can be moved, 'running' while they roll. */
 export type SessionPhase = 'setup' | 'running';
 
@@ -22,3 +24,9 @@ export const SPREADS = [
 ] as const;
 
 export type SpreadId = (typeof SPREADS)[number]['id'] | 'off';
+
+/** A setup read from a captured picture and accepted by the player. */
+export interface CapturedSetup extends TableSetup {
+  /** Shown where the layouts are listed, such as "Picture, 14:05". */
+  readonly name: string;
+}
